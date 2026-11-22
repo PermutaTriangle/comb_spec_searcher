@@ -3,6 +3,7 @@ import json
 import sys
 
 import pytest
+import sympy
 
 from comb_spec_searcher import (
     CombinatorialSpecification,
@@ -566,3 +567,17 @@ def test_derivation_ends_at_a_verification_that_names_a_class(specification):
                     assert node.children == (None,)
                     verifications += 1
     assert verifications > 0
+
+
+def test_sanity_check_requires_root_coefficients(finite_specification, monkeypatch):
+    spec = finite_specification
+    label = spec.get_label(spec.root)
+    root = spec.get_function(spec.root)
+    equations = dict(spec.get_equations_with_labels())
+    equations[label] = sympy.Eq(root, root)
+    monkeypatch.setattr(spec, "get_equations_with_labels", equations.items)
+    assert spec.sanity_check(2)
+    assert not spec.sanity_check(2, check_equations=True)
+
+    equations[label] = sympy.Eq(root, sympy.Function("NOTIMPLEMENTED")(*root.args))
+    assert not spec.sanity_check(2, check_equations=True)
