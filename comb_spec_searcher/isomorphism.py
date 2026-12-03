@@ -190,11 +190,19 @@ class Isomorphism(Generic[ClassType1, ObjType1, ClassType2, ObjType2]):
         # The matches stored since we started may rest on the assumption that the
         # current ids match, which has now failed, so they are forgotten too. A failure
         # found on that assumption stays a failure without it.
+        self._forget_matches_since(first_new_match)
+        return False
+
+    def _forget_matches_since(self, first_new_match: int) -> None:
+        """Forget the matches stored since the first_new_match-th, with their data.
+
+        They were found while a pair that has since failed was assumed to match, so
+        any of them may rest on that assumption.
+        """
         for pair in self._stored_matches[first_new_match:]:
             del self._order_map[pair]
             self._index_data.pop(pair, None)
         del self._stored_matches[first_new_match:]
-        return False
 
     def _get_eq_descendant(
         self, node1: ClassType1, node2: ClassType2
