@@ -63,6 +63,10 @@ class Isomorphism(Generic[ClassType1, ObjType1, ClassType2, ObjType2]):
         # Tracking matchin permutations
         self._order_map: Dict[Tuple[ClassType1, ClassType2], List[int]] = {}
 
+        # Tracking the order in which matches were stored, to forget those that may
+        # rest on an assumption that failed
+        self._stored_matches: List[Tuple[ClassType1, ClassType2]] = []
+
         # Tracking failed matchings
         self._failed: Set[Tuple[ClassType1, ClassType2]] = set()
 
@@ -117,6 +121,10 @@ class Isomorphism(Generic[ClassType1, ObjType1, ClassType2, ObjType2]):
         # Update ancestors for recursion
         self._ancestors.update(product(eq_path1, eq_path2))
 
+        # Matches stored from here on may rest on the assumption that the current ids
+        # match, which holds only if they do.
+        first_new_match = len(self._stored_matches)
+
         # The number of nonempty children
         n = len(non_empty_ind1)
 
@@ -164,6 +172,7 @@ class Isomorphism(Generic[ClassType1, ObjType1, ClassType2, ObjType2]):
             # If we reach the last index we have succeeded
             if i1 == n - 1:
                 self._order_map[(curr1, curr2)] = child_order
+                self._stored_matches.append((curr1, curr2))
                 # Since we did not conclude this match by recursion we can remove our
                 # current ids from the ancestor set since the next ones we check are
                 # not descendants of the current ids (or their equivalences).
@@ -178,6 +187,13 @@ class Isomorphism(Generic[ClassType1, ObjType1, ClassType2, ObjType2]):
         self._ancestors.difference_update(product(eq_path1, eq_path2))
         self._failed.add((curr1, curr2))
         self._index_data.pop((curr1, curr2), None)
+        # The matches stored since we started may rest on the assumption that the
+        # current ids match, which has now failed, so they are forgotten too. A failure
+        # found on that assumption stays a failure without it.
+        for pair in self._stored_matches[first_new_match:]:
+            del self._order_map[pair]
+            self._index_data.pop(pair, None)
+        del self._stored_matches[first_new_match:]
         return False
 
     def _get_eq_descendant(
