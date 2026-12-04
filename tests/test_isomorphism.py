@@ -201,3 +201,83 @@ def test_check_matches_a_specification_with_its_children_reversed():
         assert Isomorphism.check(spec, spec)
         assert Isomorphism.check(spec, other)
         assert Isomorphism.check(other, spec)
+
+
+class IsomorphismWithData(Isomorphism):
+    """An Isomorphism that stores index data for every pair whose rules match.
+
+    Tilings' FusionIsomorphism stores its index data in the same place, for a fusion
+    that matches only in reverse. It also matches atoms by the path it walks, which
+    this class does not model."""
+
+    def _constructor_match(self, rule1, rule2, curr1, curr2):
+        if not super()._constructor_match(rule1, rule2, curr1, curr2):
+            return False
+        self._index_data[(curr1, curr2)] = True
+        return True
+
+
+def pairings_are_matches(
+    isomorphism: Isomorphism,
+    first: CombinatorialSpecification,
+    second: CombinatorialSpecification,
+) -> bool:
+    """Whether each pair of children that get_order() pairs is in get_order() too, or
+    is two atoms.
+
+    It reads the children from the rules, so it holds only for specifications with no
+    equivalence rule and no empty child, as here: get_order() is keyed by the ends of
+    equivalence paths, and its orders index only the nonempty children."""
+    order_map = isomorphism.get_order()
+    for (class1, class2), child_order in order_map.items():
+        children1 = first.rules_dict[class1].children
+        children2 = second.rules_dict[class2].children
+        for index2, index1 in enumerate(child_order):
+            child1, child2 = children1[index1], children2[index2]
+            both_atoms = child1.is_atom() and child2.is_atom()
+            if (child1, child2) not in order_map and not both_atoms:
+                return False
+    return True
+
+
+# P0 = P1 + P3 + P2, P1 = a2 x a1, P2 = P0 x a2 and P3 = a1 x a1. The second table is
+# the first renamed, with its root's children in another order: Q0 = Q1 + Q2 + Q3.
+UNION_OF_THREE: Table = {
+    "P0": ("+", [Node("P1"), Node("P3"), Node("P2")]),
+    "P1": ("x", [ATOM_2, ATOM_1]),
+    "P2": ("x", [Node("P0"), ATOM_2]),
+    "P3": ("x", [ATOM_1, ATOM_1]),
+}
+UNION_OF_THREE_REORDERED: Table = {
+    "Q0": ("+", [Node("Q1"), Node("Q2"), Node("Q3")]),
+    "Q1": ("x", [ATOM_2, ATOM_1]),
+    "Q2": ("x", [Node("Q0"), ATOM_2]),
+    "Q3": ("x", [ATOM_1, ATOM_1]),
+}
+
+
+def test_check_keeps_the_matches_from_before_a_failed_pair():
+    """While (P0, Q0) is checked, (P1, Q1) matches, then (P3, Q2) fails, storing
+    nothing, and (P3, Q3) and (P2, Q2) match. The failure forgets only what was stored
+    while (P3, Q2) was checked, so get_order() keeps (P1, Q1), which the pairing of
+    (P0, Q0) names."""
+    first = specification(UNION_OF_THREE, "P0")
+    second = specification(UNION_OF_THREE_REORDERED, "Q0")
+    isomorphism = Isomorphism(first, second)
+    assert isomorphism.are_isomorphic()
+    assert pairings_are_matches(isomorphism, first, second)
+
+
+def test_check_keeps_get_order_whole_when_it_backs_out():
+    """Backing out of a wrong pairing of children forgets only the matches that
+    rested on it: get_order() still holds every pair that its pairings name, which
+    Bijection maps through, and get_order_data() holds data only for pairs in
+    get_order()."""
+    for table, root in ((FIRST_TABLE, "T1"), (SECOND_TABLE, "T2")):
+        spec = specification(table, root)
+        other = specification(reversed_copy(table, "r"), "r" + root)
+        for first, second in ((spec, other), (other, spec)):
+            isomorphism = IsomorphismWithData(first, second)
+            assert isomorphism.are_isomorphic()
+            assert pairings_are_matches(isomorphism, first, second)
+            assert set(isomorphism.get_order_data()) <= set(isomorphism.get_order())
