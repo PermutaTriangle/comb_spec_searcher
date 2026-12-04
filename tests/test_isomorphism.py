@@ -173,8 +173,8 @@ def test_counts_of_the_two_specifications_differ():
     """The two tables count differently from size 3 on."""
     first = specification(FIRST_TABLE, "T1")
     second = specification(SECOND_TABLE, "T2")
-    first_counts = [first.count_objects_of_size(n) for n in range(9)]
-    second_counts = [second.count_objects_of_size(n) for n in range(9)]
+    first_counts = [first.count_objects_of_size(size) for size in range(9)]
+    second_counts = [second.count_objects_of_size(size) for size in range(9)]
     assert first_counts == [0, 2, 3, 2, 3, 2, 3, 2, 3]
     assert second_counts == [0, 2, 3, 3, 3, 3, 3, 3, 3]
 
