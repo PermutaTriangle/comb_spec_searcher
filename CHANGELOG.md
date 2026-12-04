@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
 - Isolate the downstream Tilings checkout in tox's temporary directory and
   preserve the CSS version under test when installing Tilings.
+- `Isomorphism.check` forgets the matches it found while assuming that a pair
+  matches once that pair fails, so it no longer calls two specifications with
+  different counts isomorphic.
 - Bug in `CombinatorialSpecification.get_rule` which broke
   the equality of `EmptyStrategy` rules in specs.
 
