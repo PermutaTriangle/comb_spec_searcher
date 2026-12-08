@@ -26,6 +26,7 @@ from .equation_check import EquationChecker
 from .exception import (
     IncorrectGeneratingFunctionError,
     InvalidOperationError,
+    SanityCheckFailure,
     TaylorExpansionError,
 )
 from .isomorphism import Bijection, Isomorphism
@@ -361,6 +362,21 @@ class CombinatorialSpecification(
 
     def get_equations_with_labels(self) -> Iterator[tuple[int, Eq]]:
         """Yield each equation with the label of the rule that produced it."""
+        for label, equation in self._rule_equations():
+            if isinstance(equation, SpecificationNotFound):
+                raise equation
+            if isinstance(equation, NotImplementedError):
+                rule = self.get_rule(label)
+                logger.info("No generating function for rule %s: %s", label, equation)
+                equation = Eq(
+                    self.get_function(rule.comb_class),
+                    sympy.Function("NOTIMPLEMENTED")(var("x")),
+                )
+            if equation is not True:
+                yield label, sympy.false if equation is False else equation
+
+    def _rule_equations(self) -> Iterator[tuple[int, Union[Eq, Exception]]]:
+        """Keep the rule label and original reason when a producer has no equation."""
         funcs: Dict[CombinatorialClass, Function] = {
             comb_class: self.get_function(comb_class)
             for comb_class, rule in self.rules_dict.items()
@@ -369,27 +385,16 @@ class CombinatorialSpecification(
         for _, rule in sorted(
             self.rules_dict.items(), key=lambda x: self.get_label(x[0])
         ):
+            label = self.get_label(rule.comb_class)
             try:
                 if isinstance(rule, VerificationRule):
                     eq = rule.get_equation(self.get_function, funcs)
                 else:
                     eq = rule.get_equation(self.get_function)
-                if not isinstance(eq, bool):
-                    yield self.get_label(rule.comb_class), eq
-            except NotImplementedError as e:
-                logger.info(
-                    "can't find generating function for the rule %s -> %s. Reason: %s"
-                    "The rule was:\n%s",
-                    self.get_label(rule.comb_class),
-                    tuple(self.get_label(child) for child in rule.children),
-                    e,
-                    rule,
-                )
-                x = var("x")
-                yield self.get_label(rule.comb_class), Eq(
-                    self.get_function(rule.comb_class),
-                    sympy.Function("NOTIMPLEMENTED")(x),
-                )
+            except (NotImplementedError, SpecificationNotFound) as exc:
+                yield label, exc
+            else:
+                yield label, eq
 
     def number_of_cvs(self):
         """Return the number of catalytic variables used."""
@@ -531,22 +536,35 @@ class CombinatorialSpecification(
     def number_of_rules(self) -> int:
         return len(self.rules_dict)
 
-    def sanity_check(self, length: int = 5, *, check_equations: bool = False) -> bool:
+    def sanity_check(
+        self,
+        length: int = 5,
+        *,
+        check_equations: bool = True,
+        max_lookahead: int = EquationChecker.DEFAULT_LOOKAHEAD,
+    ) -> bool:
         """
         Sanity check the specification to the given length.
 
-        With check_equations, check each equation against class terms and pump
-        the root from the system. Return False if either equation check is
-        unavailable. A mismatch raises SanityCheckFailure.
+        By default, check each equation against class terms and pump the root
+        from the system. max_lookahead bounds the extra orders tried on a stall.
+        Pass check_equations=False for rule checks alone.
+        Return True on success. An invalid specification,
+        a failed rule, or an incomplete or incorrect equation check raises
+        SanityCheckFailure.
         """
+        if length < 0:
+            raise ValueError("length must be nonnegative")
         if not self._is_valid_spec():
-            return False
+            raise SanityCheckFailure("Invalid specification: missing root or rule")
 
         for rule in self:
             try:
                 for n in range(length + 1):
                     if not rule.sanity_check(n):
-                        return False
+                        raise SanityCheckFailure(
+                            f"Rule {self.get_label(rule.comb_class)} failed at size {n}"
+                        )
             except NotImplementedError:
                 logger.warning(
                     "Can't sanity check the rule %s -> %s, which is\n%s",
@@ -556,23 +574,36 @@ class CombinatorialSpecification(
                 )
 
         if check_equations:
-            checker = EquationChecker(self, length)
-            equations = tuple(self.get_equations_with_labels())
-            complete = True
-            for label, equation in equations:
-                try:
-                    checker.check(equation)
-                except NotImplementedError as exc:
-                    complete = False
-                    logger.warning("Skipping equation for rule %s: %s", label, exc)
-            try:
-                checker.check_root(equation for _, equation in equations)
-            except NotImplementedError as exc:
-                logger.warning("Cannot pump the root equations: %s", exc)
-                return False
-            return complete
-
+            self._check_equations(length, max_lookahead)
         return True
+
+    def _check_equations(self, length: int, max_lookahead: int) -> None:
+        checker = EquationChecker(self, length)
+        equations = []
+        unchecked = []
+        for label, equation in self._rule_equations():
+            if isinstance(equation, Exception):
+                strategy = type(self.get_rule(label).strategy).__name__
+                reason = str(equation) or type(equation).__name__
+                unchecked.append(
+                    f"Rule {label} ({strategy}) produced no equation: {reason}"
+                )
+                continue
+            try:
+                checker.check(equation)
+            except (NotImplementedError, SpecificationNotFound) as exc:
+                unchecked.append(f"Could not check equation for rule {label}: {exc}")
+            except SanityCheckFailure as exc:
+                raise SanityCheckFailure(f"Rule {label}: {exc}") from exc
+            equations.append(equation)
+        if unchecked:
+            raise SanityCheckFailure("\n".join(unchecked))
+        try:
+            checker.check_root(equations, max_lookahead=max_lookahead)
+        except (NotImplementedError, SpecificationNotFound) as exc:
+            raise SanityCheckFailure(
+                f"Could not check root coefficients: {exc}"
+            ) from exc
 
     def get_bijection_to(
         self, other: "CombinatorialSpecification"

@@ -8,7 +8,11 @@ from comb_spec_searcher import (
     CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
 )
-from comb_spec_searcher.exception import InvalidOperationError
+from comb_spec_searcher.exception import (
+    InvalidOperationError,
+    SanityCheckFailure,
+    SpecificationNotFound,
+)
 from comb_spec_searcher.rule_db import RuleDBForest, RuleDBForgetStrategy
 from comb_spec_searcher.strategies.strategy import VerificationStrategy
 from comb_spec_searcher.strategies.strategy_pack import StrategyPack
@@ -136,7 +140,7 @@ def test_forest_ruledb():
 
 
 def test_sancheck(specification):
-    assert specification.sanity_check(6, check_equations=True)
+    assert specification.sanity_check(6)
 
 
 def test_expand_size1_spec():
@@ -228,13 +232,67 @@ def test_cant_count_unexpanded():
 
 def test_sanity_check_requires_root_coefficients(finite_specification, monkeypatch):
     spec = finite_specification
-    label = spec.get_label(spec.root)
     root = spec.get_function(spec.root)
-    equations = dict(spec.get_equations_with_labels())
-    equations[label] = sympy.Eq(root, root)
-    monkeypatch.setattr(spec, "get_equations_with_labels", equations.items)
-    assert spec.sanity_check(2)
-    assert not spec.sanity_check(2, check_equations=True)
+    monkeypatch.setattr(spec.root_rule, "get_equation", lambda *args: sympy.true)
+    assert spec.sanity_check(2, check_equations=False)
+    with pytest.raises(SanityCheckFailure, match="Could not check root coefficients"):
+        spec.sanity_check(2)
 
-    equations[label] = sympy.Eq(root, sympy.Function("NOTIMPLEMENTED")(*root.args))
-    assert not spec.sanity_check(2, check_equations=True)
+    missing = sympy.Function("NOTIMPLEMENTED")(*root.args)
+    monkeypatch.setattr(
+        spec.root_rule, "get_equation", lambda *args: sympy.Eq(root, missing)
+    )
+    with pytest.raises(SanityCheckFailure, match="rule 0.*NOTIMPLEMENTED"):
+        spec.sanity_check(2)
+
+
+def test_equation_search_failure(finite_specification, monkeypatch):
+    spec = finite_specification
+    rules = sorted(spec, key=lambda rule: spec.get_label(rule.comb_class))
+
+    def unavailable(*args):
+        raise SpecificationNotFound
+
+    monkeypatch.setattr(rules[0], "get_equation", unavailable)
+    assert spec.sanity_check(2, check_equations=False)
+    with pytest.raises(SpecificationNotFound):
+        list(spec.get_equations())
+    with pytest.raises(SanityCheckFailure, match="Rule 0 .*SpecificationNotFound"):
+        spec.sanity_check(2)
+    # A missing equation must not hide an error in a later rule.
+    monkeypatch.setattr(rules[-1], "get_equation", lambda *args: False)
+    with pytest.raises(SanityCheckFailure, match="simplifies to False"):
+        spec.sanity_check(2)
+
+
+def test_failing_rule_raises_even_if_the_caller_ignores_the_result(
+    finite_specification, monkeypatch
+):
+    spec = finite_specification
+    monkeypatch.setattr(spec.root_rule, "sanity_check", lambda n: False)
+    with pytest.raises(SanityCheckFailure, match="Rule 0 failed at size 0"):
+        spec.sanity_check(2)
+    monkeypatch.setattr(spec, "_is_valid_spec", lambda: False)
+    with pytest.raises(SanityCheckFailure, match="Invalid specification"):
+        spec.sanity_check(2)
+
+
+def test_delayed_equation_in_specification(finite_specification, monkeypatch):
+    spec = finite_specification
+    root = spec.get_function(spec.root)
+    epsilon = next(eq.lhs for eq in spec.get_equations() if eq.rhs == 1)
+    (x,) = root.args
+    shifted = sympy.Eq(epsilon, 1 + x**8 * (root - (1 + 2 * x)))
+    monkeypatch.setattr(spec.root_rule, "get_equation", lambda *args: shifted)
+    with pytest.raises(SanityCheckFailure, match="size 0.*lookahead"):
+        spec.sanity_check(5, max_lookahead=1)
+    assert spec.sanity_check(5)
+
+    pole = 1 / (epsilon - 1)
+    monkeypatch.setattr(
+        spec.root_rule,
+        "get_equation",
+        lambda *args: sympy.Eq(root + pole, 1 + 2 * x + pole),
+    )
+    with pytest.raises(SanityCheckFailure, match="denominator"):
+        spec.sanity_check(5)

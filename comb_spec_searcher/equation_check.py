@@ -1,6 +1,8 @@
 """Check a generating-function equation against independently enumerated terms."""
 
 import itertools
+from functools import partial
+from operator import index
 from typing import TYPE_CHECKING
 
 import sympy
@@ -15,6 +17,8 @@ if TYPE_CHECKING:
 
 class EquationChecker:
     """Check individual equations and recover the root series of a specification."""
+
+    DEFAULT_LOOKAHEAD = 16
 
     def __init__(self, spec: "CombinatorialSpecification", length: int = 5):
         if length < 0:
@@ -35,9 +39,9 @@ class EquationChecker:
             if cls is None:
                 raise NotImplementedError(f"No class terms for {call.func}")
             self.classes[call.func] = cls
+        if len(call.args) != 1 + len(cls.extra_parameters):
+            raise SanityCheckFailure(f"Wrong number of arguments in {call}")
         size, *markers = call.args
-        if len(markers) != len(cls.extra_parameters):
-            raise ValueError(f"Wrong number of parameters in {call}")
         if not size.is_polynomial(self.x) or size.subs(self.x, 0) != 0:
             raise NotImplementedError(f"Unsupported size argument in {call}")
         if any(not mark.is_polynomial(self.x) for mark in markers):
@@ -88,12 +92,10 @@ class EquationChecker:
             raise SanityCheckFailure("The equation simplifies to False")
         numerator, denominator = self._fraction(equation)
 
-        divisor = self._polynomial(denominator, self.length)
-        if divisor.is_zero:
-            raise NotImplementedError(f"Unresolved denominator in {equation}")
-        (valuation,), leading = divisor.terms()[-1]
-        if valuation > self.length and denominator.has(AppliedUndef):
-            raise NotImplementedError(f"Unresolved denominator in {equation}")
+        valuation, leading = self._denominator_order(denominator, equation)
+        for condition in self._denominator_conditions(equation, denominator):
+            if condition != denominator:
+                self._denominator_order(condition, equation)
         # Division by x**valuation consumes that many terms of the numerator.
         degree = self.length + valuation
         poly = self._polynomial(numerator, degree)
@@ -105,12 +107,25 @@ class EquationChecker:
                     f"lhs - rhs = {difference / leading}"
                 )
 
+    def _denominator_order(self, denominator, equation):
+        divisor = self._polynomial(denominator, self.length)
+        if divisor.is_zero:
+            raise NotImplementedError(f"Unresolved denominator in {equation}")
+        (valuation,), leading = divisor.terms()[-1]
+        if valuation > self.length and denominator.has(AppliedUndef):
+            raise NotImplementedError(f"Unresolved denominator in {equation}")
+        return valuation, leading
+
     def _fraction(self, equation):
         expr = equation.lhs - equation.rhs
-        unknown = expr.free_symbols - self.symbols
-        if unknown:
-            raise NotImplementedError(f"Unknown symbols: {unknown}")
         calls = expr.atoms(AppliedUndef)
+        unknown = equation.free_symbols - self.symbols
+        if unknown:
+            # An unexpected marker can also reveal a malformed function call.
+            for call in equation.atoms(AppliedUndef):
+                if call.free_symbols & unknown:
+                    self._class_for_call(call)
+            raise NotImplementedError(f"Unknown symbols: {unknown}")
         numerator, denominator = expr, sympy.S.One
         if not expr.is_polynomial(self.x, *calls):
             numerator, denominator = sympy.together(expr).as_numer_denom()
@@ -140,14 +155,14 @@ class EquationChecker:
             )
         return sympy.Add(*terms)
 
-    def _coefficient_equations(self, expr, substitutions, markers, degree):
+    def _coefficient_equations(self, expr, substitutions, markers, degree, named_calls):
         residual = expr.xreplace(substitutions).expand()
         order = residual.getO()
         if order is not None:
             degree = int(order.getn()) - 1
         if degree < 0:
             return
-        poly = self._polynomial(residual.removeO(), degree)
+        poly = self._polynomial(residual.removeO().xreplace(named_calls), degree)
         for (n,), coefficient in poly.terms():
             if n > degree or coefficient == 0:
                 continue
@@ -164,22 +179,69 @@ class EquationChecker:
                 )
             yield from poly_in_markers.coeffs()
 
-    def check_root(self, equations) -> None:
-        """Recover the root series and compare its coefficients, including markers.
+    def _denominator_conditions(self, equation, denominator):
+        """Retain the domains of both sides, even if subtracting cancels a pole."""
+        conditions = {denominator}
+        for power in equation.atoms(sympy.Pow):
+            if (
+                power.exp.is_negative
+                and power.base not in self.symbols
+                and not power.base.is_number
+            ):
+                base, _ = sympy.together(power.base).as_numer_denom()
+                conditions.add(base)
+        conditions.discard(sympy.S.One)
+        for condition in conditions:
+            if not condition.has(AppliedUndef) and condition.is_polynomial(
+                *self.symbols
+            ):
+                # A nonzero polynomial in the formal variables needs no pumping,
+                # even when its constant term vanishes (e.g. division by x).
+                if any(
+                    c.is_zero is False
+                    for c in condition.as_poly(*self.symbols).coeffs()
+                ):
+                    continue
+            yield condition
 
-        Named classes supply external terms. A size-zero count may select the
-        branch of an algebraic equation.
-        """
-        root = next(f for f, cls in self.functions.items() if cls == self.root)
+    def _root_constraints(self, equations):
         residuals = []
+        denominators = set()
         for eq in equations:
             if eq == sympy.false:
                 raise SanityCheckFailure("The equation simplifies to False")
             if eq != sympy.true:
-                numerator, _ = self._fraction(eq)
+                numerator, denominator = self._fraction(eq)
                 residuals.append(numerator)
-        first_missing = -1
-        for actual, unknowns in self._root_approximations(root, residuals):
+                denominators.update(self._denominator_conditions(eq, denominator))
+        for denominator in denominators:
+            if (
+                denominator.is_zero
+                or denominator in residuals
+                or -denominator in residuals
+            ):
+                raise SanityCheckFailure(
+                    f"Zero denominator in root system: {denominator}"
+                )
+        return residuals, denominators
+
+    def check_root(self, equations, *, max_lookahead: int = DEFAULT_LOOKAHEAD) -> None:
+        """Recover and compare the root series, including its markers.
+
+        Named classes supply external terms. A size-zero count may select the
+        branch of an algebraic equation. On a stall, try up to max_lookahead
+        additional orders for the next root coefficient or denominator witness.
+        """
+        max_lookahead = index(max_lookahead)
+        if max_lookahead < 0:
+            raise ValueError("max_lookahead must be nonnegative")
+        root = next(f for f, cls in self.functions.items() if cls == self.root)
+        residuals, denominators = self._root_constraints(equations)
+        previous = None
+        deadline = max_lookahead
+        for step, (actual, unknowns, pending) in enumerate(
+            self._root_approximations(root, residuals, denominators)
+        ):
             missing = next(
                 (
                     n
@@ -188,14 +250,31 @@ class EquationChecker:
                 ),
                 None,
             )
-            if missing is None:
+            if missing is None and not pending:
                 break
-            # A shifted equation may need another order of an auxiliary series.
-            if missing <= first_missing:
+            if (
+                step == 0
+                and missing is not None
+                and not any(expr.has(root.func) for expr in residuals)
+            ):
                 raise NotImplementedError(
-                    f"Could not determine the root at size {missing}"
+                    f"Could not determine the root at size {missing}: "
+                    "it occurs in no coefficient equation"
                 )
-            first_missing = missing
+            progress = (missing, len(pending))
+            if previous != progress:
+                deadline = step + max_lookahead
+                previous = progress
+            if step >= deadline:
+                if pending:
+                    raise SanityCheckFailure(
+                        "Could not certify a nonzero denominator on the pumped branch: "
+                        f"{', '.join(map(str, pending))} (lookahead {max_lookahead})"
+                    )
+                raise NotImplementedError(
+                    f"Could not determine the root at size {missing} "
+                    f"within the lookahead of {max_lookahead} orders"
+                )
         expected = self._expand_call(root, self.length).as_poly(self.x)
         for n in range(self.length + 1):
             if sympy.simplify(actual.nth(n) - expected.nth(n)) != 0:
@@ -204,22 +283,51 @@ class EquationChecker:
                     f"enumeration gives {expected.nth(n)}"
                 )
 
-    def _root_approximations(self, root, residuals):
+    def _classify_calls(self, residuals):
+        """Identify internal series and assign a placeholder to each named call."""
         functions = {f.func: f for f in self.functions}
         internal = {}
+        named = {}
         for call in {call for expr in residuals for call in expr.atoms(AppliedUndef)}:
             self._class_for_call(call)
             if call.func in functions:
                 internal[call] = functions[call.func]
-        markers = sorted(self.symbols - {self.x}, key=str)
-        prefix = dict.fromkeys(self.functions, sympy.S.Zero)
+            else:
+                named[call] = sympy.Dummy()
+        return internal, named
+
+    @staticmethod
+    def _record_denominator_witnesses(pending, coefficients, values, unknowns):
+        """One determined nonzero coefficient certifies a denominator on this branch."""
+        for denominator, expr in tuple(pending.items()):
+            for coefficient in coefficients(expr, markers=()):
+                value = coefficient.xreplace(values)
+                if not value.free_symbols.intersection(unknowns) and (
+                    value.is_zero is False or value.equals(0) is False
+                ):
+                    del pending[denominator]
+                    break
+
+    def _minimum_degrees(self):
         minimum = {}
         for f, cls in self.functions.items():
             try:
                 minimum[f] = cls.minimum_size_of_object()
             except NotImplementedError:
                 minimum[f] = 0
-        max_minimum = max(minimum.values())
+        return minimum
+
+    def _root_approximations(self, root, residuals, denominators):
+        internal, named = self._classify_calls(itertools.chain(residuals, denominators))
+        pending = {d: d.xreplace(named) for d in denominators}
+        # Named ordinary series have nonnegative order. Treat them as bounded
+        # coefficients while SymPy propagates the unknown internal series tails.
+        if named:
+            residuals = [expr.xreplace(named) for expr in residuals]
+        named_calls = {symbol: call for call, symbol in named.items()}
+        markers = sorted(self.symbols - {self.x}, key=str)
+        prefix = dict.fromkeys(self.functions, sympy.S.Zero)
+        minimum = self._minimum_degrees()
 
         # Classes can start in different degrees, as in H(x) = x * G(x).
         unknowns: dict = {}
@@ -237,18 +345,26 @@ class EquationChecker:
                 + sympy.O(call.args[0] ** (degree[f] + 1), self.x)
                 for call, f in internal.items()
             }
+            coefficients = partial(
+                self._coefficient_equations,
+                substitutions=substitutions,
+                degree=max(degree.values()),
+                named_calls=named_calls,
+            )
             constraints = [
                 coefficient
                 for expr in residuals
-                for coefficient in self._coefficient_equations(
-                    expr, substitutions, markers, max_minimum + step
-                )
+                for coefficient in coefficients(expr, markers=markers)
             ]
             values = self._solve_coefficients(constraints, unknowns)
             prefix = {f: series.xreplace(values) for f, series in trial.items()}
             unknowns = {u: term for u, term in unknowns.items() if u not in values}
             if degree[root] >= self.length:
-                yield prefix[root].as_poly(self.x), unknowns
+                if pending:
+                    self._record_denominator_witnesses(
+                        pending, coefficients, values, unknowns
+                    )
+                yield prefix[root].as_poly(self.x), unknowns, pending
 
     @staticmethod
     def _isolate_coefficient(constraints, unknowns):
@@ -282,7 +398,9 @@ class EquationChecker:
             if linear:
                 variables = sorted(
                     set.union(*(c.free_symbols for c in linear)) & unknowns.keys(),
-                    key=sympy.default_sort_key,
+                    # Pivot on higher degrees first so an algebraic branch
+                    # can still be selected from a size-zero count.
+                    key=lambda u: (-unknowns[u][1], sympy.default_sort_key(u)),
                 )
                 solutions = sympy.linsolve(linear, variables)
                 if solutions is sympy.EmptySet:

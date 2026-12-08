@@ -1,5 +1,5 @@
 from collections import Counter
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import sympy
@@ -164,3 +164,158 @@ def test_pump_delayed_product():
     )
     child.get_terms.assert_not_called()
     auxiliary.get_terms.assert_not_called()
+
+
+@pytest.mark.parametrize("size", [0, 1, 5])
+def test_pump_named_factor(size):
+    x = sympy.Symbol("x")
+    f, named = (sympy.Function(name)(x) for name in ("F", "Named"))
+    root, known = Mock(extra_parameters=()), Mock(extra_parameters=())
+    root.minimum_size_of_object.return_value = 0
+    root.from_genf_name.return_value = known
+    root.get_terms.side_effect = lambda n: Counter({(): 2 ** (n - 1) if n else 1})
+
+    def terms(n):
+        assert n <= size
+        return Counter({(): 1})
+
+    known.get_terms.side_effect = terms
+    spec = Mock(root=root, rules_dict={root: None})
+    spec.get_function.return_value = f
+    checker = EquationChecker(spec, length=size)
+    checker.check_root([sympy.Eq(f, 1 + x * named * f)])
+    if size:
+        with pytest.raises(SanityCheckFailure, match="size 1"):
+            checker.check_root([sympy.Eq(f, 1 + 2 * x * named * f)])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_pump_keeps_constant_for_branch_selection(reverse):
+    x = sympy.Symbol("x")
+    f, g = (sympy.Function(name)(x) for name in ("F", "G"))
+    root, child = Mock(extra_parameters=()), Mock(extra_parameters=())
+    root.minimum_size_of_object.return_value = 0
+    child.minimum_size_of_object.return_value = 1
+    root.get_terms.side_effect = lambda n: Counter({(): 1})
+    classes = [child, root] if reverse else [root, child]
+    spec = Mock(root=root, rules_dict=dict.fromkeys(classes))
+    spec.get_function.side_effect = {root: f, child: g}.__getitem__
+    checker = EquationChecker(spec, length=5)
+    checker.check_root([sympy.Eq(g, x * f), sympy.Eq(f**2, (1 - x) ** -2)])
+    with pytest.raises(SanityCheckFailure, match="size 1"):
+        checker.check_root([sympy.Eq(g, x * f), sympy.Eq(f**2, (1 - 2 * x) ** -2)])
+    child.get_terms.assert_not_called()
+
+
+@pytest.mark.parametrize("args", [(), (sympy.Symbol("x"), 1), sympy.symbols("x u")])
+def test_wrong_function_arity(args):
+    x = sympy.Symbol("x")
+    f = sympy.Function("F")
+    root = Mock(extra_parameters=())
+    spec = Mock(root=root, rules_dict={root: None})
+    spec.get_function.return_value = f(x)
+    equation = sympy.Eq(f(x), f(*args))
+    checker = EquationChecker(spec, length=2)
+    root.get_terms.side_effect = lambda n: Counter({(): 1})
+    with pytest.raises(SanityCheckFailure, match="Wrong number of arguments"):
+        checker.check(equation)
+    with pytest.raises(SanityCheckFailure, match="Wrong number of arguments"):
+        checker.check_root([equation])
+
+
+def ordinary_checker(length, *classes):
+    """Build a small specification with independent reference counts for its root."""
+    functions = {}
+    for name, counts in classes:
+        cls = Mock(extra_parameters=())
+        cls.minimum_size_of_object.return_value = 0
+        if counts is not None:
+            cls.get_terms.side_effect = lambda n, counts=counts: Counter(
+                {(): counts(n)}
+            )
+        else:
+            cls.get_terms.side_effect = AssertionError("Unexpected call to get_terms")
+        functions[cls] = sympy.Function(name)(sympy.Symbol("x"))
+    root = next(iter(functions))
+    spec = Mock(root=root, rules_dict=dict.fromkeys(functions))
+    spec.get_function.side_effect = functions.__getitem__
+    return EquationChecker(spec, length), tuple(functions.values())
+
+
+def test_root_rejects_zero_denominator_on_selected_branch():
+    checker, (f, g) = ordinary_checker(5, ("F", lambda n: int(n == 0)), ("G", None))
+    rows = [sympy.Eq(f, (g - 1) / (f - 1)), sympy.Eq(g, 1)]
+    with pytest.raises(SanityCheckFailure, match="denominator"):
+        checker.check_root(rows)
+    valid, _ = ordinary_checker(5, ("F", lambda n: 0), ("G", None))
+    valid.check_root(rows)
+
+
+def test_root_allows_denominator_of_positive_valuation():
+    x = sympy.Symbol("x")
+    checker, (f, g) = ordinary_checker(3, ("F", lambda n: 1), ("G", None))
+    checker.check_root([sympy.Eq(f, x / (g - 1)), sympy.Eq(g, 1 + x * (1 - x))])
+    checker.check_root([sympy.Eq(f / x, 1 / (x * (1 - x)))])
+    list(checker.functions.values())[1].get_terms.assert_not_called()
+
+
+def test_root_checks_denominator_even_if_terms_cancel():
+    def unit(n):
+        return int(n == 0)
+
+    checker, (f, g) = ordinary_checker(3, ("F", unit), ("G", unit))
+    eq = sympy.Eq(f + 1 / (g - 1), 1 + 1 / (g - 1))
+    with pytest.raises(NotImplementedError, match="denominator"):
+        checker.check(eq)
+    with pytest.raises(SanityCheckFailure, match="Zero denominator"):
+        checker.check_root([eq, sympy.Eq(g, 1)])
+    pole = 1 / (g - sympy.Symbol("undeclared"))
+    eq = sympy.Eq(f + pole, 1 + pole)
+    with pytest.raises(NotImplementedError, match="Unknown symbols"):
+        checker.check_root([eq, sympy.Eq(g, 1)])
+
+
+def test_delayed_root_uses_only_needed_orders():
+    x = sympy.Symbol("x")
+    checker, (f, g) = ordinary_checker(5, ("F", lambda n: 1), ("G", None))
+    equations = [sympy.Eq(g, 1 + x**8 * f), sympy.Eq(g, 1 + x**8 / (1 - x))]
+    with pytest.raises(NotImplementedError, match="size 0"):
+        checker.check_root(equations, max_lookahead=1)
+    root, child = checker.functions.values()
+    # Record the actual orders so a slowdown on already-resolved systems is visible.
+    with patch.object(
+        checker, "_unknown_coefficient", wraps=checker._unknown_coefficient
+    ) as coefficients:
+        checker.check_root(equations)
+        assert max(call.args[1] for call in coefficients.call_args_list) == 13
+        coefficients.reset_mock()
+        checker.check_root([sympy.Eq(f, 1 / (1 - x)), sympy.Eq(g, f)])
+        assert max(call.args[1] for call in coefficients.call_args_list) == 5
+    assert max(c.args[0] for c in root.get_terms.call_args_list) == 5
+    child.get_terms.assert_not_called()
+    with pytest.raises(SanityCheckFailure, match="size 5"):
+        checker.check_root([equations[0], sympy.Eq(g, 1 + x**8 / (1 - x) + x**13)])
+
+
+def test_root_waits_for_denominator_witness():
+    x = sympy.Symbol("x")
+    checker, (f, g) = ordinary_checker(3, ("F", lambda n: int(n == 0)), ("G", None))
+    equation = sympy.Eq(f + 1 / (g - 1), 1 + 1 / (g - 1))
+    with pytest.raises(SanityCheckFailure, match="certify a nonzero denominator"):
+        checker.check_root([equation, sympy.Eq(g, 1 + x**8)], max_lookahead=4)
+    checker.check_root([equation, sympy.Eq(g, 1 + x**8)], max_lookahead=5)
+    with pytest.raises(SanityCheckFailure, match="certify a nonzero denominator"):
+        checker.check_root([equation], max_lookahead=1)
+    list(checker.functions.values())[1].get_terms.assert_not_called()
+
+
+def test_unresolved_root_stops_at_configured_limit():
+    checker, (f, g) = ordinary_checker(2, ("F", lambda n: 1), ("G", None))
+    with patch.object(
+        checker, "_solve_coefficients", wraps=checker._solve_coefficients
+    ) as solve:
+        with pytest.raises(NotImplementedError, match="size 0.*lookahead of 3"):
+            checker.check_root([sympy.Eq(f, g)], max_lookahead=3)
+        assert solve.call_count == 6  # initial degrees 0..2, then three extra orders
+    with pytest.raises(ValueError, match="max_lookahead"):
+        checker.check_root([], max_lookahead=-1)
