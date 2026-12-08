@@ -699,12 +699,24 @@ class CombinatorialSpecification(
         return len(self.rules_dict)
 
     def sanity_check(self, length: int = 5, *, check_equations: bool = False) -> bool:
-        """
-        Sanity check the specification to the given length.
+        """Sanity check each rule of the specification up to the given length.
+
+        Return True if they pass, and False if a nonempty class is on no rule's left
+        side. Raise a SanityCheckFailure if a rule fails. A rule whose count cannot be
+        checked, as when it cannot count, is skipped: a warning names it, with the
+        reason, and the check goes on with the other rules.
 
         With check_equations, check each equation against class terms and pump
         the root from the system. Return False if either equation check is
         unavailable. A mismatch raises SanityCheckFailure.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> searcher.auto_search().sanity_check(4)
+            True
         """
         if not self._is_valid_spec():
             return False
@@ -714,12 +726,13 @@ class CombinatorialSpecification(
                 for n in range(length + 1):
                     if not rule.sanity_check(n):
                         return False
-            except NotImplementedError:
+            except (NotImplementedError, SpecificationNotFound) as error:
                 logger.warning(
-                    "Can't sanity check the rule %s -> %s, which is\n%s",
+                    "Can't sanity check the rule %s -> %s, which is\n%s\nReason: %s",
                     self.get_label(rule.comb_class),
                     tuple(self.get_label(child) for child in rule.children),
                     rule,
+                    error,
                 )
 
         if check_equations:

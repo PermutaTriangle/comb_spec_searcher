@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   as the reverse of a rule that is not bijective, such as a fusion, does
 - `ReverseRule.indexed_backward_map` raises an `ObjectMappingError` naming the
   rule for an object of the parent that lies in another child
+- The sanity check of a rule that cannot count, in `Rule` and `VerificationRule`,
+  raises the `NotImplementedError` or `SpecificationNotFound` of its count, where it
+  returned `True` as if the count had been checked, and gives the rule back its
+  `subterms`. The check stops there, so at a size the rule cannot count, its objects
+  and samples are no longer checked. `CombinatorialSpecification.sanity_check` still
+  skips such a rule with a warning, which now gives the reason, and skips on
+  `SpecificationNotFound` too.
 
 ### Fixed
 - Cartesian product equations now multiply all parent markers that map to the
