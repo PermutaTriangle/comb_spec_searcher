@@ -197,11 +197,11 @@ def sum_out_unmapped_parameters(
         F_1(x, k_0, 1)
     """
     mapped_parameters = set(extra_parameters.values())
-    return child_function.subs(
-        {
-            symbol: 1
-            for symbol in child_function.free_symbols
-            if symbol.name != "x" and symbol.name not in mapped_parameters
-        },
-        simultaneous=True,
-    )
+    unmapped_parameters = {
+        symbol: 1
+        for symbol in child_function.free_symbols
+        if symbol.name != "x" and symbol.name not in mapped_parameters
+    }
+    if not unmapped_parameters:
+        return child_function
+    return child_function.subs(unmapped_parameters, simultaneous=True)
