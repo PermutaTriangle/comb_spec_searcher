@@ -8,7 +8,7 @@ calling the Strategy class and storing its results.
 
 import abc
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from copy import copy
 from importlib import import_module
 from itertools import chain, product
@@ -236,9 +236,23 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
         """
 
     def get_terms(self, n: int) -> Terms:
+        """Return the rule's counts of size n, by the values of the parameters.
+
+        No object has a negative size, so a negative size's counts are empty.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> rule = searcher.auto_search().get_rule(words)
+            >>> rule.get_terms(3)
+            Counter({(): 5})
+            >>> rule.get_terms(-1)
+            Counter()
         """
-        Return the terms for the given n.
-        """
+        if n < 0:
+            return Counter()
         self._ensure_level(n)
         return self.terms_cache[n]
 
@@ -266,9 +280,23 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
         """
 
     def get_objects(self, n: int) -> Objects:
+        """Return the rule's objects of size n, by the values of the parameters.
+
+        No object has a negative size, so a negative size's objects are empty.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> rule = searcher.auto_search().get_rule(words)
+            >>> sorted(rule.get_objects(2)[()])
+            ['ab', 'ba', 'bb']
+            >>> dict(rule.get_objects(-1))
+            {}
         """
-        Return the objects for the given n.
-        """
+        if n < 0:
+            return defaultdict(list)
         self._ensure_level_objects(n)
         return self.objects_cache[n]
 

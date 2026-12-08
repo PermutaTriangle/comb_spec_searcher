@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   preserve the CSS version under test when installing Tilings.
 - Bug in `CombinatorialSpecification.get_rule` which broke
   the equality of `EmptyStrategy` rules in specs.
+- A rule's `get_terms` and `get_objects`, and with them a specification's
+  `count_objects_of_size` and `generate_objects_of_size`, find no objects of a
+  negative size, where they gave the last size cached, or raised an `IndexError`
+  before any was.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
