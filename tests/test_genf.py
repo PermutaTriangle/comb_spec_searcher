@@ -154,6 +154,26 @@ def test_the_error_names_every_unknown(monkeypatch):
         specification.get_genf()
 
 
+def test_the_error_names_both_reasons(monkeypatch):
+    """A solution that gives the root no value, then one that holds an unknown: both
+    are set aside, and the error names both, joined by ", and"."""
+    specification, root = specification_and_root()
+    x = sympy.Symbol("x")
+    value_with_an_unknown = sympy.Symbol("F_named(x)") / (1 - x)
+    monkeypatch.setattr(
+        specification_module,
+        "solve",
+        lambda *args, **kwargs: [{}, {root: value_with_an_unknown}],
+    )
+    message = (
+        "Can't find the generating function, as the solutions for the root hold "
+        "F_named(x), which no expansion can check, and a solution gives the root, "
+        f"{root}, no value."
+    )
+    with pytest.raises(NotImplementedError, match=re.escape(message)):
+        specification.get_genf()
+
+
 def test_a_solution_that_is_the_counts_is_found_after_one_with_unknowns(monkeypatch):
     """A solution that holds an unknown is set aside, and the next, in x alone and the
     counts, is returned."""
