@@ -2,10 +2,11 @@
 Tilings cannot, and for what a specification's sanity check answers.
 
 Such a rule's count cannot be checked, so the rule's own sanity check raises the
-error that its count raised. A specification's sanity check names the rule in a
-warning, with that error, and goes on with the other rules. It checks every size up
-to the length asked, and answers False for a specification with a nonempty class on
-no rule's left side. The rules here are built on the words of example.py."""
+error that its count raised, and checks nothing more. A specification's sanity check
+names the rule in a warning, with that error, and goes on with the other rules. It
+checks every size up to the length asked, and answers False for a specification with
+a nonempty class on no rule's left side. The rules here are built on the words of
+example.py."""
 
 from collections import Counter
 from typing import Any, List, Type
@@ -34,6 +35,13 @@ class UntrackedUnion(DisjointUnion):
 
     def get_terms(self, parent_terms, subterms, n):
         raise NotImplementedError("the union is not tracked")
+
+
+class UntrackedUnionGeneratingNothing(UntrackedUnion):
+    """A disjoint union that cannot count, and generates no objects."""
+
+    def get_sub_objects(self, subobjs, n):
+        return iter(())
 
 
 class UnionMiscountingAtThree(DisjointUnion):
@@ -76,6 +84,13 @@ class UntrackedExpansion(ExpansionIntoUnion):
     """The expansion of example.py, into a union that cannot count."""
 
     union = UntrackedUnion
+
+
+class UntrackedExpansionGeneratingNothing(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that cannot count and generates no
+    objects."""
+
+    union = UntrackedUnionGeneratingNothing
 
 
 class ExpansionMiscountingAtThree(ExpansionIntoUnion):
@@ -152,6 +167,14 @@ def test_a_rule_that_cannot_count_fails_its_sanity_check():
     """The rule's count is not checked, so its sanity check raises the count's error,
     where it returned True as if the count had been checked."""
     rule = UntrackedExpansion()(WORDS)
+    with pytest.raises(NotImplementedError, match="not tracked"):
+        rule.sanity_check(2)
+
+
+def test_a_rule_that_cannot_count_has_its_objects_left_unchecked():
+    """The check stops at the count, so a rule that cannot count and generates no
+    objects raises its count's error, where its objects failed the check."""
+    rule = UntrackedExpansionGeneratingNothing()(WORDS)
     with pytest.raises(NotImplementedError, match="not tracked"):
         rule.sanity_check(2)
 
