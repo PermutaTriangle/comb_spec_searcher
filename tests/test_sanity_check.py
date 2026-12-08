@@ -1,12 +1,14 @@
 """Tests for the sanity check of a rule that cannot count, as an untracked rule in
-Tilings cannot.
+Tilings cannot, and for what a specification's sanity check answers.
 
 Such a rule's count cannot be checked, so the rule's own sanity check raises the
 error that its count raised. A specification's sanity check names the rule in a
-warning, with that error, and goes on with the other rules. The rules here are built
-on the words of example.py."""
+warning, with that error, and goes on with the other rules. It checks every size up
+to the length asked, and answers False for a specification with a nonempty class on
+no rule's left side. The rules here are built on the words of example.py."""
 
-from typing import Any, List
+from collections import Counter
+from typing import Any, List, Type
 
 import logzero
 import pytest
@@ -20,7 +22,7 @@ from comb_spec_searcher import (
     StrategyPack,
     VerificationStrategy,
 )
-from comb_spec_searcher.exception import SpecificationNotFound
+from comb_spec_searcher.exception import SanityCheckFailure, SpecificationNotFound
 from example import AvoidingWithPrefix, ExpansionStrategy, RemoveFrontOfPrefix, pack
 
 WORDS = AvoidingWithPrefix("", ["aa"], ["a", "b"])
@@ -34,17 +36,58 @@ class UntrackedUnion(DisjointUnion):
         raise NotImplementedError("the union is not tracked")
 
 
-class UntrackedExpansion(ExpansionStrategy):
-    """The expansion of example.py, into a union that cannot count."""
+class UnionMiscountingAtThree(DisjointUnion):
+    """A disjoint union that counts one too many at size 3, and right at other sizes."""
+
+    def get_terms(self, parent_terms, subterms, n):
+        terms = super().get_terms(parent_terms, subterms, n)
+        if n == 3:
+            return Counter(
+                {parameters: count + 1 for parameters, count in terms.items()}
+            )
+        return terms
+
+
+class UnionCountingToTwo(DisjointUnion):
+    """A disjoint union that counts right to size 2, and cannot count from size 3 on."""
+
+    def get_terms(self, parent_terms, subterms, n):
+        if n >= 3:
+            raise NotImplementedError("the union counts to size 2 alone")
+        return super().get_terms(parent_terms, subterms, n)
+
+
+class ExpansionIntoUnion(ExpansionStrategy):
+    """The expansion of example.py, into a disjoint union of the class `union`."""
+
+    union: Type[DisjointUnion] = DisjointUnion
 
     def constructor(self, comb_class, children=None):
         if children is None:
             children = self.decomposition_function(comb_class)
-        return UntrackedUnion(
+        return self.union(
             comb_class,
             children,
             extra_parameters=self.extra_parameters(comb_class, children),
         )
+
+
+class UntrackedExpansion(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that cannot count."""
+
+    union = UntrackedUnion
+
+
+class ExpansionMiscountingAtThree(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that miscounts at size 3."""
+
+    union = UnionMiscountingAtThree
+
+
+class ExpansionCountingToTwo(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that cannot count from size 3 on."""
+
+    union = UnionCountingToTwo
 
 
 class UncountedVerification(VerificationStrategy):
@@ -64,13 +107,18 @@ class UncountedVerification(VerificationStrategy):
         raise SpecificationNotFound("no specification for the words that start with a")
 
 
-UNTRACKED_PACK = StrategyPack(
-    initial_strats=[RemoveFrontOfPrefix()],
-    inferral_strats=[],
-    expansion_strats=[[UntrackedExpansion()]],
-    ver_strats=[AtomStrategy()],
-    name="The pack of example.py, with an expansion that cannot count",
-)
+def pack_with_expansion(expansion: ExpansionStrategy) -> StrategyPack:
+    """The pack of example.py, with the given expansion in place of its own."""
+    return StrategyPack(
+        initial_strats=[RemoveFrontOfPrefix()],
+        inferral_strats=[],
+        expansion_strats=[[expansion]],
+        ver_strats=[AtomStrategy()],
+        name=f"The pack of example.py, with {type(expansion).__name__}",
+    )
+
+
+UNTRACKED_PACK = pack_with_expansion(UntrackedExpansion())
 UNCOUNTED_VERIFICATION_PACK = pack.add_verification(UncountedVerification())
 
 
@@ -170,3 +218,57 @@ def test_a_debug_search_goes_past_a_rule_it_cannot_check():
         logzero.loglevel(log_level, True)
     rule = specification.get_rule(WORDS_STARTING_WITH_A)
     assert isinstance(rule.strategy, UncountedVerification)
+
+
+def test_a_specification_missing_a_rule_is_not_sane():
+    """A nonempty class on no rule's left side makes a specification's check False,
+    before any rule is checked."""
+    specification = search(pack)
+    nonempty_classes = [
+        rule.comb_class
+        for rule in specification.rules_dict.values()
+        if rule.comb_class != specification.root and not rule.comb_class.is_empty()
+    ]
+    assert nonempty_classes
+    del specification.rules_dict[nonempty_classes[0]]
+    assert specification.sanity_check(3) is False
+
+
+def test_the_last_size_asked_is_checked():
+    """A rule that miscounts at size 3 alone passes a specification's check to length
+    2, and fails one to length 3."""
+    specification = search(pack_with_expansion(ExpansionMiscountingAtThree()))
+    assert specification.sanity_check(2)
+    with pytest.raises(SanityCheckFailure):
+        specification.sanity_check(3)
+
+
+def test_a_rule_that_cannot_count_from_size_3_is_checked_below_it(logged_warnings):
+    """A specification's check checks the rule's sizes below 3 with no warning. From
+    size 3 on it skips the rule, with one warning a rule however many sizes past 2 are
+    asked."""
+    specification = search(pack_with_expansion(ExpansionCountingToTwo()))
+    unions_counting_to_two = [
+        rule
+        for rule in specification
+        if isinstance(rule.strategy, ExpansionCountingToTwo)
+    ]
+    assert unions_counting_to_two
+    assert specification.sanity_check(2)
+    assert not logged_warnings
+    assert specification.sanity_check(5)
+    assert len(logged_warnings) == len(unions_counting_to_two)
+    assert all(
+        warning.endswith("Reason: the union counts to size 2 alone")
+        for warning in logged_warnings
+    )
+
+
+def test_a_passing_check_gives_a_rule_back_its_subterms():
+    """After a check that passes, too, the rule counts its children by the
+    specification again."""
+    specification = search(pack)
+    rule = specification.get_rule(WORDS)
+    subterms = rule.subterms
+    assert rule.sanity_check(2)
+    assert rule.subterms is subterms
