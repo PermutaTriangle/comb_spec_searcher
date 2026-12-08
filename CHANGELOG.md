@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   limit by a few frames for each rule and size, as sampling goes that deep, where
   the limit of one frame for each raised a `RecursionError` on a small
   specification, such as that of the words over one letter at size 300.
+- The docstring of `CombinatorialSpecificationSearcher.auto_search` names its
+  keyword `max_expansion_time`, where it offered `max_time`, which the search no
+  longer takes and refuses with a `TypeError`.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
