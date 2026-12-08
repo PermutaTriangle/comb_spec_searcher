@@ -291,10 +291,18 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
 
     @abc.abstractmethod
     def sanity_check(self, n: int) -> bool:
-        """
-        Sanity check that this is a valid rule.
+        """Sanity check the rule at size n against brute force on its classes.
 
-        Raise a SanityCheckFailure error if the sanity_check fails.
+        Return True if it passes, and raise a SanityCheckFailure if it fails. Raise
+        NotImplementedError or SpecificationNotFound if its count cannot be checked,
+        as when the rule cannot count.
+
+        Examples:
+            >>> from example import AvoidingWithPrefix, ExpansionStrategy
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> rule = ExpansionStrategy()(words)
+            >>> rule.sanity_check(4)
+            True
         """
 
     def __eq__(self, other: object) -> bool:
@@ -552,6 +560,9 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
     def _sanity_check_count(self, n: int) -> bool:
         """
         Sanity check that the count given by the rule matches the brute force count.
+
+        Raise NotImplementedError or SpecificationNotFound if the count cannot be
+        checked, as when the rule cannot count.
         """
         # pylint: disable=access-member-before-definition
         # pylint: disable=attribute-defined-outside-init
@@ -560,10 +571,8 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
         self.subterms = tuple(child.get_terms for child in self.children)
         try:
             rule_terms = self.get_terms(n)
-        except (NotImplementedError, SpecificationNotFound) as e:
-            logger.warning("Skipping sanity checking counts for rule\n%s\n%s", self, e)
-            return True
-        self.subterms = temp_subterms
+        finally:
+            self.subterms = temp_subterms
 
         # REMINDER: In python versions 3.9 and older, the counters Counter() and
         # Counter({tuple(): 0}) are considered distinct. We want them to be treated
@@ -1183,21 +1192,17 @@ class VerificationRule(AbstractRule[CombinatorialClassType, CombinatorialObjectT
         )
 
     def sanity_check(self, n: int) -> bool:
-        try:
-            # REMINDER: In python versions 3.9 and older, the counters Counter() and
-            # Counter({tuple(): 0}) are considered distinct. We want them to be treated
-            # as equal for the purpose of comparing counts.
-            rule_terms = self.get_terms(n)
-            actual_terms = self.comb_class.get_terms(n)
-            if not equal_counters(rule_terms, actual_terms):
-                raise SanityCheckFailure(
-                    f"The following rule failed sanity check:\n"
-                    f"{self}\n"
-                    f"Failed for size {n}\n"
-                    f"The actual count is {actual_terms}.\n"
-                    f"The rule count is {rule_terms}.",
-                )
-            return True
-        except (NotImplementedError, SpecificationNotFound) as e:
-            logger.warning("Skipping sanity checking counts for rule\n%s\n%s", self, e)
-            return True
+        # REMINDER: In python versions 3.9 and older, the counters Counter() and
+        # Counter({tuple(): 0}) are considered distinct. We want them to be treated
+        # as equal for the purpose of comparing counts.
+        rule_terms = self.get_terms(n)
+        actual_terms = self.comb_class.get_terms(n)
+        if not equal_counters(rule_terms, actual_terms):
+            raise SanityCheckFailure(
+                f"The following rule failed sanity check:\n"
+                f"{self}\n"
+                f"Failed for size {n}\n"
+                f"The actual count is {actual_terms}.\n"
+                f"The rule count is {rule_terms}.",
+            )
+        return True

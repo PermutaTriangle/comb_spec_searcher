@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   cross-platform tests, with CPython 3.11 through 3.14 compatibility coverage.
 - Modernized GitHub Actions, dependency caching, and Black configuration.
 - `from_dict` methods use `copy` to avoid deleting dicts
+- The sanity check of a rule that cannot count, in `Rule` and `VerificationRule`,
+  raises the `NotImplementedError` or `SpecificationNotFound` of its count, where it
+  returned `True` as if the count had been checked, and gives the rule back its
+  `subterms`. The check stops there, so at a size the rule cannot count, its objects
+  and samples are no longer checked. `CombinatorialSpecification.sanity_check` still
+  skips such a rule with a warning, which now gives the reason, and skips on
+  `SpecificationNotFound` too.
 
 ### Fixed
 - Install pytest-timeout so the existing timeout-marked tests enforce their limits.

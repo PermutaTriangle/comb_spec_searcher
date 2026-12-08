@@ -261,10 +261,10 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
                     for i in range(n + 1):
                         rule.sanity_check(n=i)
                     logger.debug("Sanity checked rule to length %s.", n)
-                except NotImplementedError as e:
+                except (NotImplementedError, SpecificationNotFound) as e:
                     logger.debug(
-                        "Could not sanity check rule due to:\n"
-                        "NotImplementedError: %s",
+                        "Could not sanity check rule due to:\n%s: %s",
+                        type(e).__name__,
                         e,
                     )
             yield start_label, tuple(end_labels), rule
