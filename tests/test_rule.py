@@ -1,5 +1,9 @@
+from unittest.mock import Mock
+
+import pytest
 import sympy
 
+from comb_spec_searcher import CartesianProduct, CombinatorialClass, DisjointUnion
 from comb_spec_searcher.strategies.rule import EquivalenceRule
 from example import AvoidingWithPrefix, ExpansionStrategy, RemoveFrontOfPrefix
 
@@ -85,4 +89,41 @@ def test_quotient_rule():
     )
     assert reverse1.get_equation(get_function) == sympy.sympify(
         "Eq(F_2(x), F_0(x) / F_1(x))"
+    )
+
+
+def comb_class_with_parameters(*parameters: str) -> Mock:
+    """A combinatorial class with the given extra parameters, for a constructor."""
+    comb_class = Mock(spec=CombinatorialClass, extra_parameters=parameters)
+    comb_class.minimum_size_of_object.return_value = 0
+    comb_class.get_minimum_value.return_value = 0
+    comb_class.is_atom.return_value = False
+    return comb_class
+
+
+@pytest.mark.parametrize(
+    "constructor, combine",
+    [(CartesianProduct, sympy.Mul), (DisjointUnion, sympy.Add)],
+    ids=["product", "union"],
+)
+def test_a_child_parameter_with_no_parent_is_summed_out(constructor, combine):
+    """The counting sums out a parameter of a child that no parent parameter maps to,
+    so the equation takes the child's function at 1 there, rather than at the child's
+    own variable, which reads as the parent's of the same name."""
+    parent = comb_class_with_parameters("k_0")
+    children = (
+        comb_class_with_parameters("k_0", "k_1"),
+        comb_class_with_parameters("k_0", "k_1"),
+    )
+    x, k_0, k_1 = sympy.symbols("x k_0 k_1")
+    parent_function = sympy.Function("P")(x, k_0)
+    first_child, second_child = sympy.Function("C0"), sympy.Function("C1")
+    rule_constructor = constructor(
+        parent, children, extra_parameters=({"k_0": "k_0"}, {})
+    )
+    equation = rule_constructor.get_equation(
+        parent_function, (first_child(x, k_0, k_1), second_child(x, k_0, k_1))
+    )
+    assert equation == sympy.Eq(
+        parent_function, combine(first_child(x, k_0, 1), second_child(x, 1, 1))
     )

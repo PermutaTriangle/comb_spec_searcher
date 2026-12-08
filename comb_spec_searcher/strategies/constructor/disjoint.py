@@ -18,7 +18,7 @@ from comb_spec_searcher.typing import (
     Terms,
 )
 
-from .base import Constructor
+from .base import Constructor, sum_out_unmapped_parameters
 
 
 class DisjointUnion(Constructor[CombinatorialClassType, CombinatorialObjectType]):
@@ -101,7 +101,7 @@ class DisjointUnion(Constructor[CombinatorialClassType, CombinatorialObjectType]
                     subs[child] *= sympy.var(parent)
                 else:
                     subs[child] = sympy.var(parent)
-            res += rhs_func.subs(
+            res += sum_out_unmapped_parameters(rhs_func, extra_parameters).subs(
                 subs,
                 simultaneous=True,
             )

@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The docstring of `CombinatorialSpecificationSearcher.auto_search` names its
   keyword `max_expansion_time`, where it offered `max_time`, which the search no
   longer takes and refuses with a `TypeError`.
+- The equations of `CartesianProduct` and `DisjointUnion` take a child's function
+  at 1 for each parameter of the child that no parent parameter maps to, as the
+  counting sums it out, where they kept the child's own variable, which read as the
+  parent's of the same name.
 
 ## [4.3.0] - 2025-06-13
 ### Changed

@@ -32,7 +32,7 @@ from comb_spec_searcher.typing import (
     Terms,
 )
 
-from .base import Constructor
+from .base import Constructor, sum_out_unmapped_parameters
 
 T = TypeVar("T")
 
@@ -145,7 +145,8 @@ class CartesianProduct(Constructor[CombinatorialClassType, CombinatorialObjectTy
     ) -> sympy.Eq:
         res = 1
         for extra_parameters, rhs_func in zip(self.extra_parameters, rhs_funcs):
-            res *= rhs_func.subs(
+            child_function = sum_out_unmapped_parameters(rhs_func, extra_parameters)
+            res *= child_function.subs(
                 {child: parent for parent, child in extra_parameters.items()},
                 simultaneous=True,
             )
