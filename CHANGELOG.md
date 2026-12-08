@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A rule's `generate_objects_of_size` leaves the rule's objects as they were for
   values of the parameters with no objects, where it added them with an empty list,
   which then failed `CombinatorialSpecification.sanity_check`.
+- `CombinatorialSpecification.random_sample_object_of_size` raises the recursion
+  limit by a few frames for each rule and size, as sampling goes that deep, where
+  the limit of one frame for each raised a `RecursionError` on a small
+  specification, such as that of the words over one letter at size 300.
 
 ## [4.3.0] - 2025-06-13
 ### Changed

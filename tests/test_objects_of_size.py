@@ -1,9 +1,12 @@
 """Tests for the objects of a size, which a specification counts, generates and
 samples.
 
-No object has a negative size, whatever sizes the specification has cached, and
-generating a size with no objects leaves no trace in the rule's objects. The
+No object has a negative size, whatever sizes the specification has cached,
+generating a size with no objects leaves no trace in the rule's objects, and sampling
+reaches sizes whose recursion goes far deeper than the default limit. The
 specifications are of the words of example.py."""
+
+import sys
 
 import pytest
 
@@ -15,6 +18,7 @@ from comb_spec_searcher.exception import InvalidOperationError
 from example import AvoidingWithPrefix, pack
 
 WORDS_AVOIDING_AA = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+WORDS_OVER_A = AvoidingWithPrefix("", [], ["a"])
 
 
 def search(words: AvoidingWithPrefix) -> CombinatorialSpecification:
@@ -59,3 +63,13 @@ def test_generating_a_size_with_no_objects_leaves_no_trace():
     assert not list(rule.generate_objects_of_size(0))
     assert not rule.get_objects(0)
     assert specification.sanity_check(3)
+
+
+def test_sampling_reaches_a_size_far_deeper_than_the_recursion_limit():
+    """Sampling recurses a few frames deep for each letter of a word, so the word of
+    size 500 over a, from a specification of four rules, needs more frames than the
+    one for each rule and size that the limit allowed. The limit is put back after."""
+    specification = search(WORDS_OVER_A)
+    recursion_limit = sys.getrecursionlimit()
+    assert specification.random_sample_object_of_size(500) == "a" * 500
+    assert sys.getrecursionlimit() == recursion_limit

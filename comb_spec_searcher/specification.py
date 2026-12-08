@@ -3,6 +3,7 @@ A combinatorial specification is a set rules of the form a -> b1, ..., bk
 where each of the bi appear exactly once on the left hand side of some rule.
 """
 
+import sys
 from copy import copy
 from functools import reduce
 from itertools import chain
@@ -47,6 +48,10 @@ from .utils import (
 )
 
 __all__ = ("CombinatorialSpecification",)
+
+# Random sampling descends through the rules, a few frames deep for each rule it
+# passes, and passes no rule twice without the size it samples dropping.
+SAMPLING_FRAMES_PER_RULE = 3
 
 
 class CombinatorialSpecification(
@@ -506,11 +511,25 @@ class CombinatorialSpecification(
     def random_sample_object_of_size(
         self, n: int, **parameters: int
     ) -> CombinatorialObjectType:
+        """Return a uniformly random object of size n with the given parameters.
+
+        The object is drawn by the recursive method, which descends through the
+        rules, so the recursion limit is raised by a few frames for each rule and size
+        while it draws. Raise an InvalidOperationError if the root has no such
+        objects.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", [], ["a"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> searcher.auto_search().random_sample_object_of_size(5)
+            'aaaaa'
         """
-        Return a uniformly random object of the given size. This is done using
-        the "recursive" method.
-        """
-        limit = n * self.number_of_rules()
+        limit = (
+            sys.getrecursionlimit()
+            + SAMPLING_FRAMES_PER_RULE * (n + 1) * self.number_of_rules()
+        )
         with RecursionLimit(limit):
             if self.count_objects_of_size(n, **parameters) > 0:
                 return self.root_rule.random_sample_object_of_size(n, **parameters)
