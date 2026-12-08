@@ -138,6 +138,86 @@ def test_a_child_parameter_with_no_parent_is_summed_out(constructor, combine):
     )
 
 
+@pytest.mark.parametrize(
+    "constructor, combine",
+    [(CartesianProduct, sympy.Mul), (DisjointUnion, sympy.Add)],
+    ids=["product", "union"],
+)
+def test_a_child_parameter_is_summed_out_before_the_others_are_renamed(
+    constructor, combine
+):
+    """The first child's k_1 becomes the parent's k_0, and its own k_0, which no
+    parent parameter maps to, is summed out first: the first child's function is taken
+    at 1 and k_0, not at k_0 twice."""
+    parent = comb_class_with_parameters("k_0")
+    children = (
+        comb_class_with_parameters("k_0", "k_1"),
+        comb_class_with_parameters("k_0", "k_1"),
+    )
+    x, k_0, k_1 = sympy.symbols("x k_0 k_1")
+    parent_function = sympy.Function("P")(x, k_0)
+    first_child, second_child = sympy.Function("C0"), sympy.Function("C1")
+    rule_constructor = constructor(
+        parent, children, extra_parameters=({"k_0": "k_1"}, {})
+    )
+    equation = rule_constructor.get_equation(
+        parent_function, (first_child(x, k_0, k_1), second_child(x, k_0, k_1))
+    )
+    assert equation == sympy.Eq(
+        parent_function, combine(first_child(x, 1, k_0), second_child(x, 1, 1))
+    )
+
+
+@pytest.mark.parametrize(
+    "constructor, combine",
+    [(CartesianProduct, sympy.Mul), (DisjointUnion, sympy.Add)],
+    ids=["product", "union"],
+)
+def test_swapped_parameters_are_renamed_at_once(constructor, combine):
+    """A map that swaps a child's two parameters gives the parent's in the other
+    order."""
+    parent = comb_class_with_parameters("k_0", "k_1")
+    children = (
+        comb_class_with_parameters("k_0", "k_1"),
+        comb_class_with_parameters("k_0", "k_1"),
+    )
+    x, k_0, k_1 = sympy.symbols("x k_0 k_1")
+    parent_function = sympy.Function("P")(x, k_0, k_1)
+    first_child, second_child = sympy.Function("C0"), sympy.Function("C1")
+    rule_constructor = constructor(
+        parent,
+        children,
+        extra_parameters=({"k_0": "k_1", "k_1": "k_0"}, {"k_0": "k_0", "k_1": "k_1"}),
+    )
+    equation = rule_constructor.get_equation(
+        parent_function, (first_child(x, k_0, k_1), second_child(x, k_0, k_1))
+    )
+    assert equation == sympy.Eq(
+        parent_function, combine(first_child(x, k_1, k_0), second_child(x, k_0, k_1))
+    )
+
+
+def test_a_union_child_parameter_that_two_parents_map_to_takes_their_product():
+    """In a union, a child parameter that two parent parameters map to counts both, so
+    the equation takes the child's function at their product."""
+    parent = comb_class_with_parameters("k_0", "k_1")
+    children = (comb_class_with_parameters("k_0"), comb_class_with_parameters("k_0"))
+    x, k_0, k_1 = sympy.symbols("x k_0 k_1")
+    parent_function = sympy.Function("P")(x, k_0, k_1)
+    first_child, second_child = sympy.Function("C0"), sympy.Function("C1")
+    union = DisjointUnion(
+        parent,
+        children,
+        extra_parameters=({"k_0": "k_0", "k_1": "k_0"}, {"k_0": "k_0"}),
+    )
+    equation = union.get_equation(
+        parent_function, (first_child(x, k_0), second_child(x, k_0))
+    )
+    assert equation == sympy.Eq(
+        parent_function, first_child(x, k_0 * k_1) + second_child(x, k_0)
+    )
+
+
 WORDS = AvoidingWithPrefix("", ["aa"], ["a", "b"])
 
 
@@ -155,6 +235,15 @@ class UnsampledUnion(DisjointUnion):
         self, parent_count, subsamplers, subrecs, n, **parameters
     ):
         raise SpecificationNotFound("no specification to sample the union by")
+
+
+class UnimplementedSamplingUnion(DisjointUnion):
+    """A disjoint union that does not implement sampling."""
+
+    def random_sample_sub_objects(
+        self, parent_count, subsamplers, subrecs, n, **parameters
+    ):
+        raise NotImplementedError("the union does not sample")
 
 
 class ExpansionIntoUnion(ExpansionStrategy):
@@ -184,6 +273,12 @@ class UnsampledExpansion(ExpansionIntoUnion):
     union = UnsampledUnion
 
 
+class UnimplementedSamplingExpansion(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that does not implement sampling."""
+
+    union = UnimplementedSamplingUnion
+
+
 def rule_of_the_words(expansion: ExpansionIntoUnion):
     """The rule of the words in the specification that the pack of example.py finds,
     with the given expansion in place of its own."""
@@ -198,6 +293,11 @@ def rule_of_the_words(expansion: ExpansionIntoUnion):
     rule = searcher.auto_search().get_rule(WORDS)
     assert isinstance(rule.strategy, type(expansion))
     return rule
+
+
+def subfunctions(rule):
+    """The functions by which the rule generates, samples and counts its children."""
+    return (rule.subobjects, rule.subsamplers, rule.subrecs, rule.subterms)
 
 
 def test_the_objects_check_gives_a_rule_back_its_subobjects():
@@ -223,4 +323,27 @@ def test_the_sampling_check_gives_a_rule_back_its_samplers():
         for after, before in zip(
             (rule.subsamplers, rule.subrecs, rule.subterms), samplers
         )
+    )
+
+
+def test_a_passing_check_gives_a_rule_back_its_subfunctions():
+    """A check that passes gives the rule back all four of its subfunctions."""
+    rule = rule_of_the_words(ExpansionIntoUnion())
+    subfunctions_before = subfunctions(rule)
+    assert rule.sanity_check(2)
+    assert all(
+        after is before
+        for after, before in zip(subfunctions(rule), subfunctions_before)
+    )
+
+
+def test_the_sampling_check_skipping_a_rule_gives_it_back_its_samplers():
+    """A rule that does not implement sampling passes its sampling check, and gets
+    its subfunctions back."""
+    rule = rule_of_the_words(UnimplementedSamplingExpansion())
+    subfunctions_before = subfunctions(rule)
+    assert rule.sanity_check(2)
+    assert all(
+        after is before
+        for after, before in zip(subfunctions(rule), subfunctions_before)
     )

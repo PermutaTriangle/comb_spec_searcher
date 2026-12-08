@@ -6,9 +6,12 @@ cannot be found, and get_genf raises NotImplementedError, as its callers expect.
 solution in x alone that is not the counts still raises
 IncorrectGeneratingFunctionError. The specifications are of the words of example.py."""
 
+import re
+
 import pytest
 import sympy
 
+import comb_spec_searcher.specification as specification_module
 from comb_spec_searcher import (
     AtomStrategy,
     CombinatorialSpecification,
@@ -116,3 +119,52 @@ def test_a_wrong_equation_gives_an_incorrect_generating_function():
     specification = verified_by(1 / (1 - x))
     with pytest.raises(IncorrectGeneratingFunctionError):
         specification.get_genf()
+
+
+def specification_and_root():
+    """The specification for the words, by the pack of example.py, and its root's
+    function."""
+    specification = search(pack)
+    return specification, specification.get_function(specification.root)
+
+
+def test_a_solution_without_the_root_raises_not_implemented(monkeypatch):
+    """A solution that gives the root no value cannot be checked, and the error names
+    the root."""
+    specification, root = specification_and_root()
+    monkeypatch.setattr(specification_module, "solve", lambda *args, **kwargs: [{}])
+    with pytest.raises(NotImplementedError, match=re.escape(str(root))):
+        specification.get_genf()
+
+
+def test_the_error_names_every_unknown(monkeypatch):
+    """The error lists what the root's solutions hold, in order, and says why it is
+    raised."""
+    specification, root = specification_and_root()
+    x = sympy.Symbol("x")
+    unknowns = sympy.Symbol("F_named(x)") + sympy.Function("NOTIMPLEMENTED")(x)
+    monkeypatch.setattr(
+        specification_module, "solve", lambda *args, **kwargs: [{root: unknowns}]
+    )
+    message = (
+        "Can't find the generating function, as the solutions for the root hold "
+        "F_named(x), NOTIMPLEMENTED(x), which no expansion can check."
+    )
+    with pytest.raises(NotImplementedError, match=re.escape(message)):
+        specification.get_genf()
+
+
+def test_a_solution_that_is_the_counts_is_found_after_one_with_unknowns(monkeypatch):
+    """A solution that holds an unknown is set aside, and the next, in x alone and the
+    counts, is returned."""
+    specification, root = specification_and_root()
+    x = sympy.Symbol("x")
+    generating_function = (1 + x) / (1 - x - x**2)
+    solutions = [
+        {root: sympy.Symbol("F_named(x)") / (1 - x)},
+        {root: generating_function},
+    ]
+    monkeypatch.setattr(
+        specification_module, "solve", lambda *args, **kwargs: solutions
+    )
+    assert sympy.simplify(specification.get_genf() - generating_function) == 0

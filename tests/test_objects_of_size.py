@@ -73,3 +73,23 @@ def test_sampling_reaches_a_size_far_deeper_than_the_recursion_limit():
     recursion_limit = sys.getrecursionlimit()
     assert specification.random_sample_object_of_size(500) == "a" * 500
     assert sys.getrecursionlimit() == recursion_limit
+
+
+def test_a_negative_size_has_an_empty_list_for_any_parameters():
+    """The objects of a negative size are, like any size's, a defaultdict of lists, so
+    reading any values of the parameters gives no objects."""
+    assert search(WORDS_AVOIDING_AA).get_objects(-1)[()] == []
+
+
+def test_sampling_raises_the_limit_by_more_than_a_frame_for_each_rule_and_size():
+    """With little room under the recursion limit, sampling the word of size 600 over
+    a, which goes about five frames deep for each size through four rules, still
+    succeeds."""
+    specification = search(WORDS_OVER_A)
+    recursion_limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(200)
+    try:
+        sample = specification.random_sample_object_of_size(600)
+    finally:
+        sys.setrecursionlimit(recursion_limit)
+    assert sample == "a" * 600
