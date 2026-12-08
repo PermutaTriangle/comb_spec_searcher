@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   at 1 for each parameter of the child that no parent parameter maps to, as the
   counting sums it out, where they kept the child's own variable, which read as the
   parent's of the same name.
+- A rule's sanity check gives the rule back its `subobjects`, `subsamplers`,
+  `subrecs` and `subterms` however its objects and sampling checks end, where the
+  objects check left the `subobjects` on the children's brute force when it skipped
+  a rule that cannot generate, and the sampling check left the others there when
+  its sampling raised.
 
 ## [4.3.0] - 2025-06-13
 ### Changed

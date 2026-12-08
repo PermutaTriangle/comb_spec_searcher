@@ -1,9 +1,18 @@
+from typing import Type
 from unittest.mock import Mock
 
 import pytest
 import sympy
 
-from comb_spec_searcher import CartesianProduct, CombinatorialClass, DisjointUnion
+from comb_spec_searcher import (
+    AtomStrategy,
+    CartesianProduct,
+    CombinatorialClass,
+    CombinatorialSpecificationSearcher,
+    DisjointUnion,
+    StrategyPack,
+)
+from comb_spec_searcher.exception import SpecificationNotFound
 from comb_spec_searcher.strategies.rule import EquivalenceRule
 from example import AvoidingWithPrefix, ExpansionStrategy, RemoveFrontOfPrefix
 
@@ -126,4 +135,92 @@ def test_a_child_parameter_with_no_parent_is_summed_out(constructor, combine):
     )
     assert equation == sympy.Eq(
         parent_function, combine(first_child(x, k_0, 1), second_child(x, 1, 1))
+    )
+
+
+WORDS = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
+
+class UngeneratedUnion(DisjointUnion):
+    """A disjoint union that cannot generate its objects."""
+
+    def get_sub_objects(self, subobjs, n):
+        raise NotImplementedError("the union does not generate")
+
+
+class UnsampledUnion(DisjointUnion):
+    """A disjoint union that finds no specification to sample by."""
+
+    def random_sample_sub_objects(
+        self, parent_count, subsamplers, subrecs, n, **parameters
+    ):
+        raise SpecificationNotFound("no specification to sample the union by")
+
+
+class ExpansionIntoUnion(ExpansionStrategy):
+    """The expansion of example.py, into a disjoint union of the class `union`."""
+
+    union: Type[DisjointUnion] = DisjointUnion
+
+    def constructor(self, comb_class, children=None):
+        if children is None:
+            children = self.decomposition_function(comb_class)
+        return self.union(
+            comb_class,
+            children,
+            extra_parameters=self.extra_parameters(comb_class, children),
+        )
+
+
+class UngeneratedExpansion(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that cannot generate."""
+
+    union = UngeneratedUnion
+
+
+class UnsampledExpansion(ExpansionIntoUnion):
+    """The expansion of example.py, into a union that cannot sample."""
+
+    union = UnsampledUnion
+
+
+def rule_of_the_words(expansion: ExpansionIntoUnion):
+    """The rule of the words in the specification that the pack of example.py finds,
+    with the given expansion in place of its own."""
+    strategy_pack = StrategyPack(
+        initial_strats=[RemoveFrontOfPrefix()],
+        inferral_strats=[],
+        expansion_strats=[[expansion]],
+        ver_strats=[AtomStrategy()],
+        name=f"The pack of example.py, with {type(expansion).__name__}",
+    )
+    searcher = CombinatorialSpecificationSearcher(WORDS, strategy_pack)
+    rule = searcher.auto_search().get_rule(WORDS)
+    assert isinstance(rule.strategy, type(expansion))
+    return rule
+
+
+def test_the_objects_check_gives_a_rule_back_its_subobjects():
+    """While the check generates a rule's objects, the rule generates its children's by
+    brute force. After the check, it generates them by the specification again, though
+    the rule could not generate and the check skipped it."""
+    rule = rule_of_the_words(UngeneratedExpansion())
+    subobjects = rule.subobjects
+    assert rule.sanity_check(2)
+    assert rule.subobjects is subobjects
+
+
+def test_the_sampling_check_gives_a_rule_back_its_samplers():
+    """While the check samples a rule, the rule samples and counts its children by
+    brute force. After the check, it does so by the specification again, though its
+    sampling raised."""
+    rule = rule_of_the_words(UnsampledExpansion())
+    samplers = (rule.subsamplers, rule.subrecs, rule.subterms)
+    with pytest.raises(SpecificationNotFound, match="sample the union"):
+        rule.sanity_check(2)
+    assert all(
+        after is before
+        for after, before in zip(
+            (rule.subsamplers, rule.subrecs, rule.subterms), samplers
+        )
     )

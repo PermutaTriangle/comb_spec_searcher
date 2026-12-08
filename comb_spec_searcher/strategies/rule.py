@@ -633,7 +633,9 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
                 "Skipping sanity checking generation for rule\n%s\n%s", self, e
             )
             return True
-        self.subobjects = tempobjects
+        finally:
+            # The rule gets its own subobjects back, however the generation ends.
+            self.subobjects = tempobjects
         actual_objects = self.comb_class.get_objects(n)
         for obj_list in chain(rule_objects.values(), actual_objects.values()):
             obj_list.sort()
@@ -691,29 +693,26 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
         self.subrecs = tuple(fake_subrec(child) for child in self.children)
         self.subterms = tuple(child.get_terms for child in self.children)
         try:
-            self.random_sample_object_of_size(n, **possible_parameters[0][0])
-        except NotImplementedError:
-            # Skipping testing rules that have not implemented random_sampling.
+            try:
+                self.random_sample_object_of_size(n, **possible_parameters[0][0])
+            except NotImplementedError:
+                # Skipping testing rules that have not implemented random_sampling.
+                return True
+
+            for paramd, paramt in possible_parameters:
+                obj = self.random_sample_object_of_size(n, **paramd)
+                if obj not in actual_objects[paramt]:
+                    raise SanityCheckFailure(
+                        f"The following rule failed sanity check:\n"
+                        f"{self}\n"
+                        f"Failed for size {n}:\n"
+                        f"Sampled the object {obj} for the parameters {paramd}\n"
+                    )
+        finally:
+            # The rule gets its own samplers back, however the sampling ends.
             self.subsamplers = tmpsamplers
             self.subrecs = tmpsubrec
             self.subterms = tmpsubterms
-            return True
-
-        for paramd, paramt in possible_parameters:
-            obj = self.random_sample_object_of_size(n, **paramd)
-            if obj not in actual_objects[paramt]:
-                self.subsamplers = tmpsamplers
-                self.subrecs = tmpsubrec
-                self.subterms = tmpsubterms
-                raise SanityCheckFailure(
-                    f"The following rule failed sanity check:\n"
-                    f"{self}\n"
-                    f"Failed for size {n}:\n"
-                    f"Sampled the object {obj} for the parameters {paramd}\n"
-                )
-        self.subsamplers = tmpsamplers
-        self.subrecs = tmpsubrec
-        self.subterms = tmpsubterms
         return True
 
 
