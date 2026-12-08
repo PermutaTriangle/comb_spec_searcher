@@ -143,6 +143,22 @@ class CartesianProduct(Constructor[CombinatorialClassType, CombinatorialObjectTy
     def get_equation(
         self, lhs_func: sympy.Function, rhs_funcs: Tuple[sympy.Function, ...]
     ) -> sympy.Eq:
+        """Return the equation of the product: the parent's function is the product of
+        its children's.
+
+        Each child's function takes the parent's parameters that the map sends to its
+        own, and 1 for a parameter of its own that no parent parameter maps to, as the
+        counting sums it out.
+
+        Examples:
+            >>> from example import AvoidingWithPrefix, RemoveFrontOfPrefix
+            >>> words = AvoidingWithPrefix("ab", ["aa"], ["a", "b"])
+            >>> rule = RemoveFrontOfPrefix()(words)
+            >>> x = sympy.Symbol("x")
+            >>> F, G, H = sympy.symbols("F G H", cls=sympy.Function)
+            >>> rule.constructor.get_equation(F(x), (G(x), H(x)))
+            Eq(F(x), G(x)*H(x))
+        """
         res = 1
         for extra_parameters, rhs_func in zip(self.extra_parameters, rhs_funcs):
             child_function = sum_out_unmapped_parameters(rhs_func, extra_parameters)

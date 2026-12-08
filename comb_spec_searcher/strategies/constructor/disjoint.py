@@ -93,6 +93,21 @@ class DisjointUnion(Constructor[CombinatorialClassType, CombinatorialObjectType]
     def get_equation(
         self, lhs_func: sympy.Function, rhs_funcs: Tuple[sympy.Function, ...]
     ) -> sympy.Eq:
+        """Return the equation of the union: the parent's function is the sum of its
+        children's.
+
+        Each child's function takes the parent's parameters that the map sends to its
+        own, their product where several go to one, and 1 for a parameter of its own
+        that no parent parameter maps to, as the counting sums it out.
+
+        Examples:
+            >>> from example import AvoidingWithPrefix, ExpansionStrategy
+            >>> rule = ExpansionStrategy()(AvoidingWithPrefix("", ["aa"], ["a", "b"]))
+            >>> x = sympy.Symbol("x")
+            >>> F, G, H, K = sympy.symbols("F G H K", cls=sympy.Function)
+            >>> rule.constructor.get_equation(F(x), (G(x), H(x), K(x)))
+            Eq(F(x), G(x) + H(x) + K(x))
+        """
         res = 0
         for rhs_func, extra_parameters in zip(rhs_funcs, self.extra_parameters):
             subs: Dict[str, sympy.Expr] = {}

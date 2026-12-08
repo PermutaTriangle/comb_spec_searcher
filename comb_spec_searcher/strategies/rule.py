@@ -314,9 +314,13 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
             >>> from example import AvoidingWithPrefix, pack
             >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
             >>> searcher = CombinatorialSpecificationSearcher(words, pack)
-            >>> rule = searcher.auto_search().get_rule(words)
-            >>> sorted(rule.generate_objects_of_size(2))
+            >>> specification = searcher.auto_search()
+            >>> sorted(specification.get_rule(words).generate_objects_of_size(2))
             ['ab', 'ba', 'bb']
+            >>> starting_with_a = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+            >>> rule = specification.get_rule(starting_with_a)
+            >>> list(rule.generate_objects_of_size(0)), dict(rule.get_objects(0))
+            ([], {})
         """
         objects = self.get_objects(n)
         params_tuple = tuple(parameters[k] for k in self.comb_class.extra_parameters)

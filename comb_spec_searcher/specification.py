@@ -450,9 +450,10 @@ class CombinatorialSpecification(
         is the root's counts to size check. Raise NotImplementedError if it cannot be
         found: if the specification has catalytic variables, or if no solution is the
         counts and one holds something no expansion can check, such as the
-        placeholder of a rule with no equation, or a function named by a symbol.
-        Raise IncorrectGeneratingFunctionError if no solution, in x alone, is the
-        counts.
+        placeholder of a rule with no equation or a function named by a symbol, or
+        gives the root no value. Otherwise, raise IncorrectGeneratingFunctionError if
+        no solution is the counts: if every solution is in x alone and none expands
+        to them, none can be expanded, or the equations have none.
 
         Examples:
             >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
@@ -483,9 +484,14 @@ class CombinatorialSpecification(
             quintics=False,
         )
         unknowns: Set[str] = set()
+        root_left_unsolved = False
         for solution in solutions:
             genf = solution.get(root_func)
-            genf_unknowns = {str(root_func)} if genf is None else _unknowns_in(genf)
+            if genf is None:
+                # A solution that gives the root no value has nothing to check.
+                root_left_unsolved = True
+                continue
+            genf_unknowns = _unknowns_in(genf)
             if genf_unknowns:
                 # No expansion can check a solution that holds unknowns.
                 unknowns.update(genf_unknowns)
@@ -497,10 +503,17 @@ class CombinatorialSpecification(
                 continue
             if expansion == initial_conditions:
                 return sympy.simplify(genf)
+        reasons: List[str] = []
         if unknowns:
+            reasons.append(
+                f"the solutions for the root hold {', '.join(sorted(unknowns))}, "
+                "which no expansion can check"
+            )
+        if root_left_unsolved:
+            reasons.append(f"a solution gives the root, {root_func}, no value")
+        if reasons:
             raise NotImplementedError(
-                "Can't find the generating function, as the solutions for the root "
-                f"hold {', '.join(sorted(unknowns))}, which no expansion can check."
+                f"Can't find the generating function, as {', and '.join(reasons)}."
             )
         raise IncorrectGeneratingFunctionError(
             "Failed to compute the generating function for the specification."
@@ -570,8 +583,11 @@ class CombinatorialSpecification(
             >>> from example import AvoidingWithPrefix, pack
             >>> words = AvoidingWithPrefix("", [], ["a"])
             >>> searcher = CombinatorialSpecificationSearcher(words, pack)
-            >>> searcher.auto_search().random_sample_object_of_size(5)
+            >>> specification = searcher.auto_search()
+            >>> specification.random_sample_object_of_size(5)
             'aaaaa'
+            >>> len(specification.random_sample_object_of_size(600))
+            600
         """
         limit = (
             sys.getrecursionlimit()

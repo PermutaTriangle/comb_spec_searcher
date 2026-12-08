@@ -86,7 +86,7 @@ def verified_by(generating_function) -> CombinatorialSpecification:
     return specification
 
 
-def test_a_rule_with_no_equation_leaves_the_function_unknown():
+def test_a_rule_with_no_equation_raises_not_implemented():
     """The root's rule has no equation, so its equation is the placeholder
     NOTIMPLEMENTED(x), which stays in the root's solution: the generating function is
     not found, rather than wrong."""
@@ -103,7 +103,7 @@ def test_a_rule_with_no_equation_leaves_the_function_unknown():
         specification.get_genf()
 
 
-def test_a_named_function_leaves_the_function_unknown():
+def test_a_named_function_raises_not_implemented():
     """A verified class whose equation names a function, as Tilings names one that is
     not algebraic, puts the name in the root's solution, which no expansion can
     check."""
@@ -112,7 +112,7 @@ def test_a_named_function_leaves_the_function_unknown():
         specification.get_genf()
 
 
-def test_a_wrong_equation_gives_an_incorrect_generating_function():
+def test_a_wrong_equation_raises_incorrect_generating_function():
     """A verified class with a wrong generating function in x alone gives the root a
     solution in x alone that is not its counts."""
     x = sympy.Symbol("x")

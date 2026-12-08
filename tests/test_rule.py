@@ -16,6 +16,8 @@ from comb_spec_searcher.exception import SpecificationNotFound
 from comb_spec_searcher.strategies.rule import EquivalenceRule
 from example import AvoidingWithPrefix, ExpansionStrategy, RemoveFrontOfPrefix
 
+WORDS = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
 
 def test_reverse_equivalence():
     comb_class = AvoidingWithPrefix("aaa", ["aaaa"], "a", False)
@@ -216,9 +218,6 @@ def test_a_union_child_parameter_that_two_parents_map_to_takes_their_product():
     assert equation == sympy.Eq(
         parent_function, first_child(x, k_0 * k_1) + second_child(x, k_0)
     )
-
-
-WORDS = AvoidingWithPrefix("", ["aa"], ["a", "b"])
 
 
 class UngeneratedUnion(DisjointUnion):
