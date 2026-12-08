@@ -32,9 +32,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   values of the parameters with no objects, where it added them with an empty list,
   which then failed `CombinatorialSpecification.sanity_check`.
 - `CombinatorialSpecification.random_sample_object_of_size` raises the recursion
-  limit by a few frames for each rule and size, as sampling goes that deep, where
-  the limit of one frame for each raised a `RecursionError` on a small
-  specification, such as that of the words over one letter at size 300.
+  limit by three frames for each rule and each size from 0 to n, as sampling goes
+  that deep, where the limit of one frame for each raised a `RecursionError` on a
+  small specification, such as that of the words over one letter at size 300.
 - The docstring of `CombinatorialSpecificationSearcher.auto_search` names its
   keyword `max_expansion_time`, where it offered `max_time`, which the search no
   longer takes and refuses with a `TypeError`.
@@ -50,9 +50,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `CombinatorialSpecification.get_genf` raises `NotImplementedError` when no
   solution of the equations is the counts and one holds something no expansion can
   check, such as the placeholder `NOTIMPLEMENTED` of a rule with no equation, or a
-  function named by a symbol, where it raised `IncorrectGeneratingFunctionError` as
-  if an equation were wrong. That error stays for a solution in x alone that is not
-  the counts.
+  function named by a symbol, or gives the root no value, where it raised
+  `IncorrectGeneratingFunctionError` as if an equation were wrong. That error stays
+  for a solution in x alone that is not the counts. Through a verification
+  strategy whose generating function is a nested specification's `get_genf`,
+  `get_equations` and `get_maple_equations` now give that rule the placeholder
+  `NOTIMPLEMENTED`, as for any rule with no equation, where they raised
+  `IncorrectGeneratingFunctionError`.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
