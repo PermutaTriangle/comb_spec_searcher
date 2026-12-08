@@ -13,6 +13,7 @@ from typing import Any, Dict, Generic, Iterable, Iterator, List, Optional, Set, 
 import sympy
 from logzero import logger
 from sympy import Eq, Expr, Function, Number, solve, var
+from sympy.core.function import AppliedUndef
 
 from comb_spec_searcher.class_queue import DefaultQueue
 from comb_spec_searcher.exception import SpecificationNotFound
@@ -52,6 +53,27 @@ __all__ = ("CombinatorialSpecification",)
 # Random sampling descends through the rules, a few frames deep for each rule it
 # passes, and passes no rule twice without the size it samples dropping.
 SAMPLING_FRAMES_PER_RULE = 3
+
+
+def _unknowns_in(expression: Expr) -> Set[str]:
+    """Return what no expansion can check in the expression.
+
+    That is its symbols but x, and its functions that sympy does not define, such as
+    the placeholder NOTIMPLEMENTED of a rule with no equation.
+
+    Examples:
+        >>> x, named = sympy.Symbol("x"), sympy.Symbol("F_named(x)")
+        >>> placeholder = sympy.Function("NOTIMPLEMENTED")(x)
+        >>> sorted(_unknowns_in(named / (1 - x) + placeholder))
+        ['F_named(x)', 'NOTIMPLEMENTED(x)']
+        >>> _unknowns_in(1 / (1 - x))
+        set()
+    """
+    symbols_but_x = {
+        str(symbol) for symbol in expression.free_symbols if symbol.name != "x"
+    }
+    undefined_functions = {str(function) for function in expression.atoms(AppliedUndef)}
+    return symbols_but_x | undefined_functions
 
 
 class CombinatorialSpecification(
@@ -422,11 +444,25 @@ class CombinatorialSpecification(
         return self.root.initial_conditions(check)
 
     def get_genf(self, check: int = 6) -> Any:
-        """
-        Return the generating function for the root comb class.
+        """Return the generating function of the root class.
 
-        # TODO: consider what to do if multiple variables.
+        Solve the specification's equations, and return the solution whose expansion
+        is the root's counts to size check. Raise NotImplementedError if it cannot be
+        found: if the specification has catalytic variables, or if no solution is the
+        counts and one holds something no expansion can check, such as the
+        placeholder of a rule with no equation, or a function named by a symbol.
+        Raise IncorrectGeneratingFunctionError if no solution, in x alone, is the
+        counts.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> searcher.auto_search().get_genf()
+            (-x - 1)/(x**2 + x - 1)
         """
+        # TODO: consider what to do if multiple variables.
         eqs = tuple(self.get_equations())
         root_func = self.get_function(self.root)
         logger.info("Computing initial conditions")
@@ -446,8 +482,14 @@ class CombinatorialSpecification(
             quartics=False,
             quintics=False,
         )
+        unknowns: Set[str] = set()
         for solution in solutions:
-            genf = solution[root_func]
+            genf = solution.get(root_func)
+            genf_unknowns = {str(root_func)} if genf is None else _unknowns_in(genf)
+            if genf_unknowns:
+                # No expansion can check a solution that holds unknowns.
+                unknowns.update(genf_unknowns)
+                continue
             logger.info("Checking initial conditions for: %s", genf)
             try:
                 expansion = taylor_expand(genf, check)
@@ -455,6 +497,11 @@ class CombinatorialSpecification(
                 continue
             if expansion == initial_conditions:
                 return sympy.simplify(genf)
+        if unknowns:
+            raise NotImplementedError(
+                "Can't find the generating function, as the solutions for the root "
+                f"hold {', '.join(sorted(unknowns))}, which no expansion can check."
+            )
         raise IncorrectGeneratingFunctionError(
             "Failed to compute the generating function for the specification."
         )

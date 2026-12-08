@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   objects check left the `subobjects` on the children's brute force when it skipped
   a rule that cannot generate, and the sampling check left the others there when
   its sampling raised.
+- `CombinatorialSpecification.get_genf` raises `NotImplementedError` when no
+  solution of the equations is the counts and one holds something no expansion can
+  check, such as the placeholder `NOTIMPLEMENTED` of a rule with no equation, or a
+  function named by a symbol, where it raised `IncorrectGeneratingFunctionError` as
+  if an equation were wrong. That error stays for a solution in x alone that is not
+  the counts.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
