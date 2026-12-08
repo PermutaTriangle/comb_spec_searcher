@@ -303,13 +303,24 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
     def generate_objects_of_size(
         self, n: int, **parameters: int
     ) -> Iterator[CombinatorialObjectType]:
-        """
-        Generate the objects by using the underlying bijection between the
-        parent and children.
+        """Generate the rule's objects of size n with the given parameters.
+
+        The objects come from the children's, by the rule's bijection. Values of the
+        parameters with no objects generate none, and leave the rule's objects as
+        they were.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> rule = searcher.auto_search().get_rule(words)
+            >>> sorted(rule.generate_objects_of_size(2))
+            ['ab', 'ba', 'bb']
         """
         objects = self.get_objects(n)
         params_tuple = tuple(parameters[k] for k in self.comb_class.extra_parameters)
-        yield from objects[params_tuple]
+        yield from objects.get(params_tuple, [])
 
     @abc.abstractmethod
     def random_sample_object_of_size(

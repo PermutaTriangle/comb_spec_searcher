@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   `count_objects_of_size` and `generate_objects_of_size`, find no objects of a
   negative size, where they gave the last size cached, or raised an `IndexError`
   before any was.
+- A rule's `generate_objects_of_size` leaves the rule's objects as they were for
+  values of the parameters with no objects, where it added them with an empty list,
+  which then failed `CombinatorialSpecification.sanity_check`.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
