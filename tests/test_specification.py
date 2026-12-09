@@ -9,6 +9,7 @@ from comb_spec_searcher import (
     CombinatorialSpecificationSearcher,
 )
 from comb_spec_searcher.exception import (
+    IncorrectGeneratingFunctionError,
     InvalidOperationError,
     SanityCheckFailure,
     SpecificationNotFound,
@@ -246,19 +247,30 @@ def test_sanity_check_requires_root_coefficients(finite_specification, monkeypat
         spec.sanity_check(2)
 
 
-def test_equation_search_failure(finite_specification, monkeypatch):
+@pytest.mark.parametrize(
+    "error",
+    [
+        SpecificationNotFound(),
+        IncorrectGeneratingFunctionError("Could not compute the generating function"),
+    ],
+)
+def test_equation_producer_failure(finite_specification, monkeypatch, error):
     spec = finite_specification
     rules = sorted(spec, key=lambda rule: spec.get_label(rule.comb_class))
 
     def unavailable(*args):
-        raise SpecificationNotFound
+        raise error
 
     monkeypatch.setattr(rules[0], "get_equation", unavailable)
     assert spec.sanity_check(2, check_equations=False)
-    with pytest.raises(SpecificationNotFound):
+    with pytest.raises(type(error)):
         list(spec.get_equations())
-    with pytest.raises(SanityCheckFailure, match="Rule 0 .*SpecificationNotFound"):
+    with pytest.raises(SanityCheckFailure) as failure:
         spec.sanity_check(2)
+    strategy = type(rules[0].strategy).__name__
+    reason = str(error) or type(error).__name__
+    assert f"Rule 0 ({strategy}) produced no equation: {reason}" in str(failure.value)
+    assert failure.value.__cause__ is error
     # A missing equation must not hide an error in a later rule.
     monkeypatch.setattr(rules[-1], "get_equation", lambda *args: False)
     with pytest.raises(SanityCheckFailure, match="simplifies to False"):

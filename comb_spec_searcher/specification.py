@@ -363,8 +363,6 @@ class CombinatorialSpecification(
     def get_equations_with_labels(self) -> Iterator[tuple[int, Eq]]:
         """Yield each equation with the label of the rule that produced it."""
         for label, equation in self._rule_equations():
-            if isinstance(equation, SpecificationNotFound):
-                raise equation
             if isinstance(equation, NotImplementedError):
                 rule = self.get_rule(label)
                 logger.info("No generating function for rule %s: %s", label, equation)
@@ -372,6 +370,8 @@ class CombinatorialSpecification(
                     self.get_function(rule.comb_class),
                     sympy.Function("NOTIMPLEMENTED")(var("x")),
                 )
+            elif isinstance(equation, Exception):
+                raise equation
             if equation is not True:
                 yield label, sympy.false if equation is False else equation
 
@@ -391,7 +391,11 @@ class CombinatorialSpecification(
                     eq = rule.get_equation(self.get_function, funcs)
                 else:
                     eq = rule.get_equation(self.get_function)
-            except (NotImplementedError, SpecificationNotFound) as exc:
+            except (
+                NotImplementedError,
+                SpecificationNotFound,
+                IncorrectGeneratingFunctionError,
+            ) as exc:
                 yield label, exc
             else:
                 yield label, eq
@@ -586,18 +590,24 @@ class CombinatorialSpecification(
                 strategy = type(self.get_rule(label).strategy).__name__
                 reason = str(equation) or type(equation).__name__
                 unchecked.append(
-                    f"Rule {label} ({strategy}) produced no equation: {reason}"
+                    (
+                        f"Rule {label} ({strategy}) produced no equation: {reason}",
+                        equation,
+                    )
                 )
                 continue
             try:
                 checker.check(equation)
             except (NotImplementedError, SpecificationNotFound) as exc:
-                unchecked.append(f"Could not check equation for rule {label}: {exc}")
+                unchecked.append(
+                    (f"Could not check equation for rule {label}: {exc}", exc)
+                )
             except SanityCheckFailure as exc:
                 raise SanityCheckFailure(f"Rule {label}: {exc}") from exc
             equations.append(equation)
         if unchecked:
-            raise SanityCheckFailure("\n".join(unchecked))
+            reasons = "\n".join(message for message, _ in unchecked)
+            raise SanityCheckFailure(reasons) from unchecked[0][1]
         try:
             checker.check_root(equations, max_lookahead=max_lookahead)
         except (NotImplementedError, SpecificationNotFound) as exc:
