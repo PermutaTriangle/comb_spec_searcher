@@ -10,6 +10,7 @@ from sympy.core.function import AppliedUndef
 from sympy.solvers.solveset import NonlinearError
 
 from .exception import SanityCheckFailure
+from .sanity_check import EnumeratedTerms
 
 if TYPE_CHECKING:
     from .specification import CombinatorialSpecification
@@ -20,7 +21,13 @@ class EquationChecker:
 
     DEFAULT_LOOKAHEAD = 16
 
-    def __init__(self, spec: "CombinatorialSpecification", length: int = 5):
+    def __init__(
+        self,
+        spec: "CombinatorialSpecification",
+        length: int = 5,
+        *,
+        terms: EnumeratedTerms | None = None,
+    ):
         if length < 0:
             raise ValueError("length must be nonnegative")
         self.length = length
@@ -29,7 +36,7 @@ class EquationChecker:
         self.functions = {spec.get_function(cls): cls for cls in spec.rules_dict}
         self.classes = {f.func: cls for f, cls in self.functions.items()}
         self.symbols = {self.x}.union(*(f.free_symbols for f in self.functions))
-        self.terms: dict = {}
+        self.terms = EnumeratedTerms() if terms is None else terms
         self.series: dict = {}
 
     def _class_for_call(self, call):
@@ -59,8 +66,6 @@ class EquationChecker:
         size, *markers = call.args
         total = sympy.S.Zero
         for n in range(degree + 1):
-            if (cls, n) not in self.terms:
-                self.terms[cls, n] = cls.get_terms(n)
             for powers, count in self.terms[cls, n].items():
                 total += (
                     count
@@ -84,21 +89,70 @@ class EquationChecker:
             raise NotImplementedError(f"No ordinary series for {value}")
         return poly
 
-    def check(self, equation) -> None:
-        """Raise SanityCheckFailure on mismatch, NotImplementedError if unchecked."""
+    def check(self, equation, *, divisor_factors=()) -> None:
+        """Compare an equation with independently enumerated class terms.
+
+        A quotient rule can supply (denominator function, minimum size) pairs,
+        including repeated factors. Raise SanityCheckFailure on a mismatch
+        and NotImplementedError if the equation cannot be checked.
+        """
         if equation == sympy.true:
             return
         if equation == sympy.false:
             raise SanityCheckFailure("The equation simplifies to False")
         numerator, denominator = self._fraction(equation)
 
-        valuation, leading = self._denominator_order(denominator, equation)
+        divisor_factors = tuple(divisor_factors)
+        shift = sum(size for _, size in divisor_factors)
+        if shift and self._check_shifted_quotient(equation, divisor_factors, shift):
+            return
+
+        valuation, leading = self._denominator_order(denominator, equation, shift)
         for condition in self._denominator_conditions(equation, denominator):
             if condition != denominator:
-                self._denominator_order(condition, equation)
+                self._denominator_order(condition, equation, shift)
         # Division by x**valuation consumes that many terms of the numerator.
+        if (
+            shift
+            and valuation
+            and equation.lhs in self.functions
+            and not equation.rhs.has(equation.lhs)
+        ):
+            # Clearing the denominator multiplies the left side by a series of
+            # order valuation. Its coefficients past length cannot contribute.
+            numerator = numerator.xreplace(
+                {equation.lhs: self._expand_call(equation.lhs, self.length)}
+            )
+        poly = self._polynomial(numerator, self.length + valuation)
+        self._check_residual(equation, poly, valuation, leading)
+
+    def _check_shifted_quotient(self, equation, factors, shift):
+        """Check the emitted quotient using the precision needed for each factor."""
+        parent, divisor = equation.rhs.as_numer_denom()
+        if (
+            equation.lhs not in self.functions
+            or parent not in self.functions
+            or divisor != sympy.prod(f for f, _ in factors)
+            or equation.rhs != parent / divisor
+        ):
+            return False
+        # Verify each supplied order against independent class terms. The
+        # other factors supply the remaining powers of x in the product.
+        product = self._expand_call(equation.lhs, self.length)
+        leading = sympy.S.One
+        for function, size in factors:
+            series = self._expand_call(function, size + self.length)
+            poly = series.as_poly(self.x)
+            if poly.is_zero or poly.terms()[-1][0] != (size,):
+                return False
+            leading *= poly.nth(size)
+            product *= series
+        residual = product - self._expand_call(parent, self.length + shift)
+        self._check_residual(equation, residual.as_poly(self.x), shift, leading)
+        return True
+
+    def _check_residual(self, equation, poly, valuation, leading):
         degree = self.length + valuation
-        poly = self._polynomial(numerator, degree)
         for n in range(degree + 1):
             difference = poly.nth(n)
             if difference != 0 and sympy.simplify(difference) != 0:
@@ -107,12 +161,13 @@ class EquationChecker:
                     f"lhs - rhs = {difference / leading}"
                 )
 
-    def _denominator_order(self, denominator, equation):
-        divisor = self._polynomial(denominator, self.length)
+    def _denominator_order(self, denominator, equation, shift):
+        degree = max(self.length, shift)
+        divisor = self._polynomial(denominator, degree)
         if divisor.is_zero:
             raise NotImplementedError(f"Unresolved denominator in {equation}")
         (valuation,), leading = divisor.terms()[-1]
-        if valuation > self.length and denominator.has(AppliedUndef):
+        if valuation > degree and denominator.has(AppliedUndef):
             raise NotImplementedError(f"Unresolved denominator in {equation}")
         return valuation, leading
 
@@ -418,8 +473,6 @@ class EquationChecker:
                 ):
                     cls, n, powers = unknowns[u]
                     if n == 0:
-                        if (cls, n) not in self.terms:
-                            self.terms[cls, n] = cls.get_terms(n)
                         values[u] = sympy.Integer(self.terms[cls, n].get(powers, 0))
                 if not values:
                     raise NotImplementedError("Unresolved nonlinear coefficient system")

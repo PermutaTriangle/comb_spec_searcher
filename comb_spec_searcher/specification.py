@@ -30,6 +30,7 @@ from .exception import (
     TaylorExpansionError,
 )
 from .isomorphism import Bijection, Isomorphism
+from .sanity_check import EnumeratedTerms, share_enumerated_terms
 from .specification_drawer import SpecificationDrawer
 from .strategies import (
     EmptyStrategy,
@@ -39,7 +40,7 @@ from .strategies import (
     VerificationRule,
     VerificationStrategy,
 )
-from .strategies.rule import AbstractRule
+from .strategies.rule import AbstractRule, ReverseRule
 from .utils import (
     RecursionLimit,
     maple_equations,
@@ -562,6 +563,13 @@ class CombinatorialSpecification(
         if not self._is_valid_spec():
             raise SanityCheckFailure("Invalid specification: missing root or rule")
 
+        with share_enumerated_terms() as terms:
+            self._check_rules(length)
+            if check_equations:
+                self._check_equations(length, max_lookahead, terms)
+        return True
+
+    def _check_rules(self, length: int) -> None:
         for rule in self:
             try:
                 for n in range(length + 1):
@@ -577,12 +585,10 @@ class CombinatorialSpecification(
                     rule,
                 )
 
-        if check_equations:
-            self._check_equations(length, max_lookahead)
-        return True
-
-    def _check_equations(self, length: int, max_lookahead: int) -> None:
-        checker = EquationChecker(self, length)
+    def _check_equations(
+        self, length: int, max_lookahead: int, terms: EnumeratedTerms
+    ) -> None:
+        checker = EquationChecker(self, length, terms=terms)
         equations = []
         unchecked = []
         for label, equation in self._rule_equations():
@@ -597,7 +603,16 @@ class CombinatorialSpecification(
                 )
                 continue
             try:
-                checker.check(equation)
+                rule = self.get_rule(label)
+                factors = (
+                    tuple(
+                        (self.get_function(c), size)
+                        for c, size in rule.equation_divisors()
+                    )
+                    if isinstance(rule, ReverseRule)
+                    else ()
+                )
+                checker.check(equation, divisor_factors=factors)
             except (NotImplementedError, SpecificationNotFound) as exc:
                 unchecked.append(
                     (f"Could not check equation for rule {label}: {exc}", exc)

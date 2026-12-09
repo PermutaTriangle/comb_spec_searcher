@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   check individual equations and the root separately. An incomplete equation
   check, a mismatch, an invalid specification, or a rule returning false
   raises `SanityCheckFailure`.
+- Specification sanity checks share independent class counts across rules and equations.
+  For a reverse Cartesian product, each denominator factor's minimum size determines
+  how many extra coefficients the quotient equation needs.
 - Root checks require a nonzero denominator on the selected branch. A delayed
   equation may use additional auxiliary coefficients. `max_lookahead` controls
   the number of extra orders per stall and defaults to 16.

@@ -319,3 +319,35 @@ def test_unresolved_root_stops_at_configured_limit():
         assert solve.call_count == 6  # initial degrees 0..2, then three extra orders
     with pytest.raises(ValueError, match="max_lookahead"):
         checker.check_root([], max_lookahead=-1)
+
+
+def test_shifted_quotient_uses_each_factors_order():
+    # F = P / (Q**2 * R) with orders 2, 2 and 3 in the denominator.
+    x = sympy.Symbol("x")
+    checker, (f, p, q, r) = ordinary_checker(
+        4,
+        ("F", lambda n: 1),
+        ("P", lambda n: int(n >= 7)),
+        ("Q", lambda n: int(n == 2)),
+        ("R", lambda n: int(n == 3)),
+    )
+    factors = ((q, 2), (q, 2), (r, 3))
+    eq = sympy.Eq(f, p / (q**2 * r))
+    checker.check(eq, divisor_factors=iter(factors))
+    for cls, last_size in zip(checker.functions.values(), (4, 11, 6, 7), strict=True):
+        assert [call.args[0] for call in cls.get_terms.call_args_list] == list(
+            range(last_size + 1)
+        )
+    # A shift is a precision hint. It cannot make a wrong or undefined equation pass.
+    with pytest.raises(SanityCheckFailure, match="size 4"):
+        checker.check(sympy.Eq(f, eq.rhs + x**4), divisor_factors=factors)
+    with pytest.raises(NotImplementedError, match="denominator"):
+        checker.check(sympy.Eq(f, p / (q - x**2)), divisor_factors=factors)
+
+
+def test_shift_cannot_certify_an_empty_divisor():
+    checker, (f, p, q) = ordinary_checker(
+        2, ("F", lambda n: 1), ("P", lambda n: 0), ("Q", lambda n: 0)
+    )
+    with pytest.raises(NotImplementedError, match="denominator"):
+        checker.check(sympy.Eq(f, p / q), divisor_factors=((q, 6),))

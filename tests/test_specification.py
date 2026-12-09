@@ -1,10 +1,12 @@
 import itertools
 import json
+from collections import Counter
 
 import pytest
 import sympy
 
 from comb_spec_searcher import (
+    AtomStrategy,
     CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
 )
@@ -18,7 +20,13 @@ from comb_spec_searcher.rule_db import RuleDBForest, RuleDBForgetStrategy
 from comb_spec_searcher.strategies.strategy import VerificationStrategy
 from comb_spec_searcher.strategies.strategy_pack import StrategyPack
 from comb_spec_searcher.utils import taylor_expand
-from example import AvoidingWithPrefix, Word, pack
+from example import (
+    AvoidingWithPrefix,
+    ExpansionStrategy,
+    RemoveFrontOfPrefix,
+    Word,
+    pack,
+)
 
 
 @pytest.fixture
@@ -308,3 +316,44 @@ def test_delayed_equation_in_specification(finite_specification, monkeypatch):
     )
     with pytest.raises(SanityCheckFailure, match="denominator"):
         spec.sanity_check(5)
+
+
+def test_shifted_quotient_reuses_class_counts(monkeypatch):
+    """Strip a six-letter prefix to recover all unary words via division by x**6."""
+    parent = AvoidingWithPrefix("aaaaaa", [], "a")
+    reverse = RemoveFrontOfPrefix()(parent).to_reverse_rule(1)
+    split = ExpansionStrategy()(parent)
+    product = RemoveFrontOfPrefix()(split.children[1])
+    divisor = reverse.children[1]
+    rules = [
+        reverse,
+        split,
+        product,
+        AtomStrategy()(divisor),
+        AtomStrategy()(product.children[0]),
+    ]
+    spec = CombinatorialSpecification(reverse.comb_class, rules, group_equiv=False)
+
+    enumerations = Counter()
+    brute_force = AvoidingWithPrefix.get_terms
+
+    def counted(cls, n):
+        enumerations[cls, n] += 1
+        return brute_force(cls, n)
+
+    monkeypatch.setattr(AvoidingWithPrefix, "get_terms", counted)
+
+    assert spec.sanity_check(5)
+    assert set(enumerations.values()) == {1}
+    assert max(n for cls, n in enumerations if cls == spec.root) == 5
+    assert (parent, 11) in enumerations
+    assert (divisor, 6) in enumerations
+    # A subsequent check uses fresh counts and tests the equation actually emitted.
+    x = sympy.Symbol("x")
+    eq = reverse.get_equation(spec.get_function)
+    monkeypatch.setattr(
+        reverse, "get_equation", lambda *_: sympy.Eq(eq.lhs, eq.rhs + x**5)
+    )
+    with pytest.raises(SanityCheckFailure, match="differs at size 5"):
+        spec.sanity_check(5)
+    assert enumerations[parent, 11] == 2
