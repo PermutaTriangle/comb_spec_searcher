@@ -403,6 +403,11 @@ class Quotient(Constructor[CombinatorialClassType, CombinatorialObjectType]):
         self._parent_shift = sum(self._min_sizes) - self._min_sizes[self.idx]
         self._num_parent_params = len(parent.extra_parameters)
 
+    @property
+    def divisor_min_sizes(self) -> Tuple[int, ...]:
+        """Minimum size of each factor in the denominator of the quotient."""
+        return self._min_sizes[: self.idx] + self._min_sizes[self.idx + 1 :]
+
     @staticmethod
     def param_map(
         child_pos_to_parent_pos: Tuple[Tuple[int, ...], ...],

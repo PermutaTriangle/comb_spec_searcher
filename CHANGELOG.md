@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added 
+- By default, `sanity_check()` checks each generating-function equation against class terms and
+  independently recovers the root coefficients from the system, including products
+  whose factors are determined at a later order. Pass `check_equations=False`
+  for rule checks alone. `EquationChecker.check` and `EquationChecker.check_root`
+  check individual equations and the root separately. An incomplete equation
+  check, a mismatch, an invalid specification, or a rule returning false
+  raises `SanityCheckFailure`.
+- Specification sanity checks share independent class counts across rules and equations.
+  For a reverse Cartesian product, each denominator factor's minimum size determines
+  how many extra coefficients the quotient equation needs.
+- Root checks require a nonzero denominator on the selected branch. A delayed
+  equation may use additional auxiliary coefficients. `max_lookahead` controls
+  the number of extra orders per stall and defaults to 16.
+- `CombinatorialSpecification.get_equations_with_labels()` pairs each equation with
+  its rule label. `CombinatorialClass.from_genf_name` lets subclasses resolve
+  named functions in equations. `get_genf` excludes recognized named functions
+  from its solve variables, and the Maple exporter supports named avoidance classes.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 - the `AtomStrategy` handles extra parameters when counting, finding equations and sampling
 

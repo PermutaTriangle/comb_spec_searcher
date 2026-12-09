@@ -10,6 +10,7 @@ import abc
 import random
 from collections import defaultdict
 from copy import copy
+from functools import partial
 from importlib import import_module
 from itertools import chain, product
 from typing import (
@@ -43,8 +44,9 @@ from comb_spec_searcher.typing import (
 
 from ..combinatorial_class import CombinatorialClassType, CombinatorialObjectType
 from ..exception import SanityCheckFailure, SpecificationNotFound, StrategyDoesNotApply
+from ..sanity_check import rule_check_terms
 from ..utils import TermsCache, equal_counters
-from .constructor import Complement, Constructor, DisjointUnion
+from .constructor import Complement, Constructor, DisjointUnion, Quotient
 
 if TYPE_CHECKING:
     from .strategy import AbstractStrategy, Strategy, VerificationStrategy
@@ -555,15 +557,18 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
         """
         # pylint: disable=access-member-before-definition
         # pylint: disable=attribute-defined-outside-init
-        actual_terms = self.comb_class.get_terms(n)
+        actual_terms = rule_check_terms(self.comb_class, n)
         temp_subterms = self.subterms
-        self.subterms = tuple(child.get_terms for child in self.children)
+        self.subterms = tuple(
+            partial(rule_check_terms, child) for child in self.children
+        )
         try:
             rule_terms = self.get_terms(n)
         except (NotImplementedError, SpecificationNotFound) as e:
             logger.warning("Skipping sanity checking counts for rule\n%s\n%s", self, e)
             return True
-        self.subterms = temp_subterms
+        finally:
+            self.subterms = temp_subterms
 
         # REMINDER: In python versions 3.9 and older, the counters Counter() and
         # Counter({tuple(): 0}) are considered distinct. We want them to be treated
@@ -638,7 +643,7 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
 
             def subrec(n: int, **parameters: int) -> int:
                 if n not in terms_cache:
-                    terms_cache[n] = comb_class.get_terms(n)
+                    terms_cache[n] = rule_check_terms(comb_class, n)
                 terms = terms_cache[n]
                 param_tuple = tuple(parameters[p] for p in comb_class.extra_parameters)
                 return terms[param_tuple]
@@ -650,7 +655,9 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
         tmpsubterms = self.subterms
         self.subsamplers = tuple(fake_subsampler(child) for child in self.children)
         self.subrecs = tuple(fake_subrec(child) for child in self.children)
-        self.subterms = tuple(child.get_terms for child in self.children)
+        self.subterms = tuple(
+            partial(rule_check_terms, child) for child in self.children
+        )
         try:
             self.random_sample_object_of_size(n, **possible_parameters[0][0])
         except NotImplementedError:
@@ -1034,6 +1041,14 @@ class ReverseRule(Rule[CombinatorialClassType, CombinatorialObjectType]):
         except NotImplementedError:
             return self.original_rule.get_equation(get_function)
 
+    def equation_divisors(self) -> Tuple[Tuple[CombinatorialClassType, int], ...]:
+        """Return the factors of a quotient constructor used to emit an equation."""
+        if isinstance(self._constructor, Quotient):
+            return tuple(
+                zip(self.children[1:], self._constructor.divisor_min_sizes, strict=True)
+            )
+        return ()
+
     @property
     def constructor(
         self,
@@ -1188,7 +1203,7 @@ class VerificationRule(AbstractRule[CombinatorialClassType, CombinatorialObjectT
             # Counter({tuple(): 0}) are considered distinct. We want them to be treated
             # as equal for the purpose of comparing counts.
             rule_terms = self.get_terms(n)
-            actual_terms = self.comb_class.get_terms(n)
+            actual_terms = rule_check_terms(self.comb_class, n)
             if not equal_counters(rule_terms, actual_terms):
                 raise SanityCheckFailure(
                     f"The following rule failed sanity check:\n"
