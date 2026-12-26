@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   preserve the CSS version under test when installing Tilings.
 - Bug in `CombinatorialSpecification.get_rule` which broke
   the equality of `EmptyStrategy` rules in specs.
+- Bug in `RuleDBForgetStrategy`, which could not retrieve a rule of a class to which
+  some strategy of the pack was never applied, such as one that an inferral strategy
+  replaced by its child.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
