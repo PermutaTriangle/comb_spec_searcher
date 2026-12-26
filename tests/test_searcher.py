@@ -5,7 +5,58 @@ from comb_spec_searcher.exception import (
     NoMoreClassesToExpandError,
     SpecificationNotFound,
 )
-from example import AvoidingWithPrefix, pack
+from comb_spec_searcher.rule_db import RuleDB, RuleDBForgetStrategy
+from comb_spec_searcher.strategies import SymmetryStrategy
+from example import AvoidingWithPrefix, Word, pack
+
+
+class SwapLetters(SymmetryStrategy[AvoidingWithPrefix, Word]):
+    """
+    Swap the letters a and b in the prefix, the patterns and the words.
+
+    With `one_way`, a rule goes from the class to its image only, and the image is
+    expanded too. A class and its image are then joined by a cycle of two rules.
+    """
+
+    def __init__(self, one_way: bool = False):
+        self.one_way = one_way
+        super().__init__(workable=one_way)
+
+    @staticmethod
+    def swap(word):
+        return Word(word.translate(str.maketrans("ab", "ba")))
+
+    def decomposition_function(self, comb_class):
+        return (
+            AvoidingWithPrefix(
+                self.swap(comb_class.prefix),
+                [self.swap(patt) for patt in comb_class.patterns],
+                comb_class.alphabet,
+                comb_class.just_prefix,
+            ),
+        )
+
+    def is_two_way(self, comb_class):
+        return not self.one_way
+
+    def formal_step(self):
+        return "swap the letters a and b"
+
+    def forward_map(self, comb_class, obj, children=None):
+        return (self.swap(obj),)
+
+    def backward_map(self, comb_class, objs, children=None):
+        yield self.swap(objs[0])
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}(one_way={self.one_way})"
+
+    def __str__(self):
+        return self.formal_step()
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
 
 
 @pytest.mark.timeout(5)
@@ -38,3 +89,21 @@ def test_iterative():
     it_pack = pack.make_iterative("iterative")
     searcher = CombinatorialSpecificationSearcher(start_class, it_pack)
     searcher.auto_search()
+
+
+@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy])
+def test_first_answer_after_a_cycle_joins_the_root(ruledb_class):
+    """
+    Two one-way rules join the root to its image, once the database is asked for a
+    specification. That first answer already has to be right.
+    """
+    start_class = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+    one_way_pack = pack.add_expansion([SwapLetters(one_way=True)])
+    searcher = CombinatorialSpecificationSearcher(
+        start_class, one_way_pack, ruledb=ruledb_class()
+    )
+    with pytest.raises(NoMoreClassesToExpandError):
+        while True:
+            searcher.do_level()
+    spec = searcher.get_specification(minimization_time_limit=0)
+    assert [spec.count_objects_of_size(n) for n in range(7)] == [1, 2, 3, 5, 8, 13, 21]
