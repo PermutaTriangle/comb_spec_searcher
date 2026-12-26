@@ -1,14 +1,24 @@
 """Searches with symmetries in the pack, with and without a symmetry invariant."""
 
-from itertools import permutations
+from itertools import chain, permutations
 
 import pytest
 
-from comb_spec_searcher import CombinatorialSpecificationSearcher
+from comb_spec_searcher import (
+    AtomStrategy,
+    CombinatorialSpecificationSearcher,
+    StrategyPack,
+)
 from comb_spec_searcher.exception import NoMoreClassesToExpandError
 from comb_spec_searcher.rule_db import RuleDB, RuleDBForest, RuleDBForgetStrategy
 from comb_spec_searcher.strategies import StrategyFactory, SymmetryStrategy
-from example import AvoidingWithPrefix, Word, pack
+from example import (
+    AvoidingWithPrefix,
+    ExpansionStrategy,
+    RemoveFrontOfPrefix,
+    Word,
+    pack,
+)
 
 
 class ExchangeLetters(SymmetryStrategy[AvoidingWithPrefix, Word]):
@@ -84,10 +94,11 @@ class RecordingSearcher(CombinatorialSpecificationSearcher):
     of the letters as symmetries. It expands all there is, and records it in order.
     """
 
-    def __init__(self, patterns, symmetries, ruledb):
+    def __init__(self, patterns, symmetries, ruledb, prefix="", strategies=pack):
         self.expanded = []
-        start_class = AvoidingWithPrefix("", patterns, "abc")
-        super().__init__(start_class, pack.add_symmetry(symmetries), ruledb=ruledb)
+        start_class = AvoidingWithPrefix(prefix, patterns, "abc")
+        symmetric_pack = strategies.add_symmetry(symmetries)
+        super().__init__(start_class, symmetric_pack, ruledb=ruledb)
         with pytest.raises(NoMoreClassesToExpandError):
             while True:
                 self.do_level()
@@ -192,6 +203,69 @@ def test_classes_that_share_a_value_but_are_no_images(monkeypatch):
     assert all_share.expanded == images_share.expanded
     assert all_share.classes == images_share.classes
     all_share.check_specification()
+
+
+class RulesFor(StrategyFactory[AvoidingWithPrefix]):
+    """
+    Give the words with one prefix the rules by which a strategy takes apart the words
+    with other prefixes. These give their rules too, but may not be expanded.
+    """
+
+    def __init__(self, prefix, strategy, *others):
+        self.prefix = prefix
+        self.strategy = strategy
+        self.others = others
+
+    def __call__(self, comb_class):
+        if comb_class.prefix in (self.prefix, *self.others):
+            for prefix in self.others:
+                words = AvoidingWithPrefix(prefix, comb_class.patterns, "abc")
+                yield self.strategy(words)
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}{(self.prefix, self.strategy, *self.others)}"
+
+    def __str__(self):
+        return f"for prefix {self.prefix} and {self.others}, {self.strategy}"
+
+    @classmethod
+    def from_dict(cls, d):
+        raise NotImplementedError
+
+
+@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy, RuleDBForest])
+@pytest.mark.parametrize("invariant", [smallest_image, lambda comb_class: 0])
+@pytest.mark.parametrize("image_is_first", [True, False])
+def test_image_that_is_only_a_parent(
+    monkeypatch, ruledb_class, invariant, image_is_first
+):
+    """
+    The class with prefix b is no child of a rule, so it is not met. But it has a rule,
+    which its image with prefix a needs, whether the rule or the image comes first.
+    """
+    remove_c = RulesFor("ca", RemoveFrontOfPrefix(), "ca")
+    others = "cc", "b", "b"  # one that is no image, and one with its rule given twice
+    if image_is_first:
+        order = [remove_c], [], [[RulesFor("a", ExpansionStrategy(), *others)]]
+    else:
+        order = [RulesFor("ca", ExpansionStrategy(), *others)], [], [[remove_c]]
+    strategies = StrategyPack(*order, [AtomStrategy()], "rules of others")
+    patterns = ["aa", "ab", "ac", "ba", "bb", "bc"]
+
+    def search():
+        symmetries, ruledb = Exchanges("bac"), ruledb_class()
+        return RecordingSearcher(patterns, symmetries, ruledb, "ca", strategies)
+
+    every_image = search()
+    every_image.check_specification()
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
+    met_images = search()
+    met_images.check_specification()
+    assert met_images.expanded == every_image.expanded
+    parents = list(chain(*met_images.parents_by_symmetry_invariant.values()))
+    assert not met_images.symmetry_expanded.intersection(parents)
+    prefixes = [met_images.classdb.get_class(label).prefix for label in parents]
+    assert prefixes == ["cc", "b"]
 
 
 def test_a_symmetry_of_another_class_joins_nothing(monkeypatch):

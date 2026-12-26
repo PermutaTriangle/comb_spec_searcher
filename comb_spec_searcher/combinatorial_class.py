@@ -215,7 +215,9 @@ class CombinatorialClass(Generic[CombinatorialObjectType], abc.ABC):
         then the search makes every image of the classes that it meets.
 
         Other classes may have the same value, as the search checks with the symmetries.
-        That takes time, so a good value is quick to find and shared by few of them.
+        That takes time, so a good value is quick to find and shared by few of them. The
+        search tries one symmetry at a time, so the pack should have all of them: every
+        rotation, for example, and not only the quarter turn.
 
         Examples:
             Exchanging letters keeps the lengths of the prefix and of the patterns.

@@ -120,6 +120,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         self.symmetry_expanded: Set[int] = set()
         # The labels met with each invariant, without those joined to another of them
         self.labels_by_symmetry_invariant: Dict[Hashable, List[int]] = defaultdict(list)
+        # The labels with each invariant that had a rule before they were met
+        self.parents_by_symmetry_invariant: Dict[Hashable, List[int]] = {}
         self.inferral_expanded: Set[int] = set()
         self.try_verify(start_class, self.start_label)
         if self.symmetries:
@@ -302,6 +304,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             if not rule.inferrable:
                 self.classqueue.set_not_inferrable(child_label)
             self.try_verify(comb_class, child_label)
+        if self.symmetries and start_label not in self.symmetry_expanded:
+            self._join_parent(rule.comb_class, start_label)
         if rule.ignore_parent:
             self.classqueue.set_stop_yielding(start_label)
         self.ruledb.add(start_label, end_labels, rule)
@@ -311,19 +315,22 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         """
         Add symmetries of combinatorial class to the database.
 
-        If the class has a symmetry invariant, it is only joined to an image that was
-        met before, if there is one. An image that was not met is not made. It would
-        add nothing until it is met, and is joined to this class then.
+        If the class has a symmetry invariant, it is only joined to the images that the
+        rules have already. No other image is made, as it would add nothing. If one of
+        them was met before, that one is expanded in place of this class.
         """
         invariant = comb_class.symmetry_invariant()
         if invariant is not None:
             self.symmetry_expanded.add(label)
             labels_met = self.labels_by_symmetry_invariant[invariant]
             for image_label in labels_met:
-                if self._join_to_image(comb_class, label, image_label):
-                    break
-            else:
-                labels_met.append(label)
+                if self._join_images(label, image_label):
+                    self.classqueue.set_stop_yielding(label)
+                    return
+            labels_met.append(label)
+            for parent_label in self.parents_by_symmetry_invariant.get(invariant, ()):
+                if parent_label != label:
+                    self._join_images(label, parent_label)
             return
         sym_labels = set([label])
         empty = self.classdb.is_empty(comb_class, label)
@@ -338,15 +345,33 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
                 sym_labels.add(sym_label)
         self.symmetry_expanded.update(sym_labels)
 
-    def _join_to_image(
-        self, comb_class: CombinatorialClassType, label: int, image_label: int
-    ) -> bool:
+    @cssmethodtimer("symmetry expand")
+    def _join_parent(self, comb_class: CombinatorialClassType, label: int) -> None:
         """
-        Join the class to one that was met before, if a symmetry of the pack takes one
-        of them to the other. Only the one met before is then expanded.
+        Join the parent of a rule to an image that was met, or keep it until one is.
 
-        Return True if they were joined.
+        A strategy can give a rule of another class than the one that it is applied to,
+        so the parent may be a class that was not met.
         """
+        invariant = comb_class.symmetry_invariant()
+        if invariant is None:
+            return
+        parent_labels = self.parents_by_symmetry_invariant.setdefault(invariant, [])
+        if label in parent_labels:
+            return
+        parent_labels.append(label)
+        for image_label in self.labels_by_symmetry_invariant.get(invariant, ()):
+            if self._join_images(image_label, label):
+                return
+
+    def _join_images(self, label: int, image_label: int) -> bool:
+        """
+        Join two classes if a symmetry of the pack takes one of them to the other.
+
+        The rule that joins them is one of the first class, if there is such a rule.
+        Return False if no symmetry takes either class to the other.
+        """
+        comb_class = self.classdb.get_class(label)
         image = self.classdb.get_class(image_label)
         directions = ((comb_class, label, image), (image, image_label, comb_class))
         for (start, start_label, end), strategy_generator in product(
@@ -357,7 +382,6 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             ):
                 self.classdb.set_empty(label, self.classdb.is_empty(image, image_label))
                 self.ruledb.add(start_label, end_labels, rule)
-                self.classqueue.set_stop_yielding(label)
                 return True
         return False
 
