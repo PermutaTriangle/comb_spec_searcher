@@ -1,6 +1,7 @@
 import pytest
 
 from comb_spec_searcher import CombinatorialSpecificationSearcher
+from comb_spec_searcher.bijection import ParallelInfo
 from comb_spec_searcher.exception import (
     NoMoreClassesToExpandError,
     SpecificationNotFound,
@@ -122,3 +123,15 @@ def test_iterative_with_a_symmetry(ruledb_class):
     )
     spec = searcher.auto_search()
     assert [spec.count_objects_of_size(n) for n in range(7)] == [1] * 7
+
+
+def test_parallel_info_after_a_cycle_joins_the_root():
+    """
+    The search finds a specification in its first level, and the additional level
+    then makes the root equivalent to its image.
+    """
+    start_class = AvoidingWithPrefix("", ["a"], ["a", "b"])
+    one_way_pack = pack.add_expansion([SwapLetters(one_way=True)])
+    searcher = CombinatorialSpecificationSearcher(start_class, one_way_pack)
+    info = ParallelInfo(searcher, additional_levels=1)
+    assert info.root_eq_label in info.eq_label_rules

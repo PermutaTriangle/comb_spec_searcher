@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Bug in the iterative search with `RuleDB`, which missed the specifications whose
   rules use the root when the root is equivalent to another class, such as its
   image under a symmetry.
+- Bug in `ParallelInfo` with `additional_levels`, whose `root_eq_label` could have
+  no rules when the additional levels made the root equivalent to another class.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
