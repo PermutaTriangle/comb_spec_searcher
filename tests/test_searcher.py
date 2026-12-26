@@ -123,6 +123,7 @@ def test_iterative_with_a_symmetry(ruledb_class):
     )
     spec = searcher.auto_search()
     assert [spec.count_objects_of_size(n) for n in range(7)] == [1] * 7
+    assert searcher.ruledb.equivdb[searcher.start_label] != searcher.start_label
 
 
 def test_parallel_info_after_a_cycle_joins_the_root():
@@ -135,3 +136,31 @@ def test_parallel_info_after_a_cycle_joins_the_root():
     searcher = CombinatorialSpecificationSearcher(start_class, one_way_pack)
     info = ParallelInfo(searcher, additional_levels=1)
     assert info.root_eq_label in info.eq_label_rules
+    assert info.root_class == start_class
+
+
+@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy])
+def test_iterative_after_a_cycle_joins_the_root(ruledb_class):
+    """
+    The iterative search asks for the label of the root once the cycles of one-way
+    rules are connected, which joins the root to its image here.
+    """
+    start_class = AvoidingWithPrefix("", ["a"], ["a", "b"])
+    it_pack = pack.add_expansion([SwapLetters(one_way=True)]).make_iterative("it")
+    searcher = CombinatorialSpecificationSearcher(
+        start_class, it_pack, ruledb=ruledb_class()
+    )
+    with pytest.raises(NoMoreClassesToExpandError):
+        while True:
+            searcher.do_level()
+    spec = searcher.get_specification()
+    assert [spec.count_objects_of_size(n) for n in range(7)] == [1] * 7
+
+
+def test_iterative_without_an_iterative_specification():
+    """The rules have a specification, but none whose only cycles use the root."""
+    start_class = AvoidingWithPrefix("", ["ab"], ["a", "b"])
+    CombinatorialSpecificationSearcher(start_class, pack).auto_search()
+    it_pack = pack.make_iterative("iterative")
+    with pytest.raises(SpecificationNotFound):
+        CombinatorialSpecificationSearcher(start_class, it_pack).auto_search()
