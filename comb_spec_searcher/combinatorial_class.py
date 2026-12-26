@@ -3,6 +3,7 @@ An abstract class for a CombinatorialClass.
 """
 
 import abc
+from collections.abc import Hashable
 from functools import reduce
 from importlib import import_module
 from operator import mul
@@ -15,6 +16,7 @@ from typing import (
     Generic,
     Iterator,
     List,
+    Optional,
     Tuple,
     Type,
 )
@@ -203,6 +205,32 @@ class CombinatorialClass(Generic[CombinatorialObjectType], abc.ABC):
             "To use the CartesianProduct constructor, 'is_atom' and "
             "'minimum_size_of_object' must be implemented."
         )
+
+    def symmetry_invariant(self) -> Optional[Hashable]:
+        """
+        Return a value that the class shares with all of its symmetric images.
+
+        A search with symmetries in its pack uses it to notice that a class is an image
+        of one that it met before, and makes no other images. By default it is None, and
+        then the search makes every image of the classes that it meets.
+
+        Other classes may have the same value, as the search checks with the symmetries.
+        That takes time, so a good value is quick to find and shared by few of them.
+
+        Examples:
+            Exchanging letters keeps the lengths of the prefix and of the patterns.
+
+            >>> from example import AvoidingWithPrefix
+            >>> class SymmetricWords(AvoidingWithPrefix):
+            ...     def symmetry_invariant(self):
+            ...         return len(self.prefix), tuple(sorted(map(len, self.patterns)))
+            >>> SymmetricWords("a", ["abb"], ["a", "b"]).symmetry_invariant()
+            (1, (3,))
+            >>> SymmetricWords("b", ["baa"], ["a", "b"]).symmetry_invariant()
+            (1, (3,))
+        """
+        # pylint: disable=no-self-use
+        return None
 
     def to_bytes(self) -> bytes:
         """Return a compressed version of the class in the form of a 'bytes'

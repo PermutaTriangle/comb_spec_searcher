@@ -6,7 +6,9 @@ import platform
 import time
 import warnings
 from collections import defaultdict
+from collections.abc import Hashable
 from datetime import timedelta
+from itertools import product
 from typing import (
     Any,
     Dict,
@@ -116,6 +118,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         self.classqueue.add(self.start_label)
         self.tried_to_verify: Set[int] = set()
         self.symmetry_expanded: Set[int] = set()
+        # The labels met with each invariant, without those joined to another of them
+        self.labels_by_symmetry_invariant: Dict[Hashable, List[int]] = defaultdict(list)
         self.inferral_expanded: Set[int] = set()
         self.try_verify(start_class, self.start_label)
         if self.symmetries:
@@ -216,9 +220,12 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         strategy_generator: CSSstrategy,
         label: Optional[int] = None,
         initial: bool = False,
+        image: Optional[CombinatorialClassType] = None,
     ) -> Iterator[Tuple[int, Tuple[int, ...], AbstractRule]]:
         """
         Will expand the class with given strategy. Return time taken.
+
+        If an image is given, only a rule from the class to that image is returned.
         """
         logger.debug(
             "Expanding label %s with %s",
@@ -232,6 +239,10 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             try:
                 children = rule.children
             except StrategyDoesNotApply:
+                continue
+            if image is not None and (
+                children != (image,) or rule.comb_class != comb_class
+            ):
                 continue
             if len(children) == 1 and rule.comb_class == children[0]:
                 logger.debug(
@@ -295,8 +306,25 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             self.classqueue.set_stop_yielding(start_label)
         self.ruledb.add(start_label, end_labels, rule)
 
+    @cssmethodtimer("symmetry expand")
     def _symmetry_expand(self, comb_class: CombinatorialClassType, label: int) -> None:
-        """Add symmetries of combinatorial class to the database."""
+        """
+        Add symmetries of combinatorial class to the database.
+
+        If the class has a symmetry invariant, it is only joined to an image that was
+        met before, if there is one. An image that was not met is not made. It would
+        add nothing until it is met, and is joined to this class then.
+        """
+        invariant = comb_class.symmetry_invariant()
+        if invariant is not None:
+            self.symmetry_expanded.add(label)
+            labels_met = self.labels_by_symmetry_invariant[invariant]
+            for image_label in labels_met:
+                if self._join_to_image(comb_class, label, image_label):
+                    break
+            else:
+                labels_met.append(label)
+            return
         sym_labels = set([label])
         empty = self.classdb.is_empty(comb_class, label)
         for strategy_generator in self.symmetries:
@@ -309,6 +337,29 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
                 self.classqueue.set_stop_yielding(sym_label)
                 sym_labels.add(sym_label)
         self.symmetry_expanded.update(sym_labels)
+
+    def _join_to_image(
+        self, comb_class: CombinatorialClassType, label: int, image_label: int
+    ) -> bool:
+        """
+        Join the class to one that was met before, if a symmetry of the pack takes one
+        of them to the other. Only the one met before is then expanded.
+
+        Return True if they were joined.
+        """
+        image = self.classdb.get_class(image_label)
+        directions = ((comb_class, label, image), (image, image_label, comb_class))
+        for (start, start_label, end), strategy_generator in product(
+            directions, self.symmetries
+        ):
+            for _, end_labels, rule in self._expand_class_with_strategy(
+                start, strategy_generator, label=start_label, image=end
+            ):
+                self.classdb.set_empty(label, self.classdb.is_empty(image, image_label))
+                self.ruledb.add(start_label, end_labels, rule)
+                self.classqueue.set_stop_yielding(label)
+                return True
+        return False
 
     def _inferral_expand(
         self,

@@ -18,7 +18,8 @@ The default setting treats the pack as follows:
     - verification: A verification strategy is applied to every comb_class when
                     it is first found.
     - symmetry:     Symmetries are applied to a comb_class when it is first
-                    found.
+                    found. If it has a symmetry_invariant, they are only used to
+                    join it to an image that was found before.
 (the above settings can be edited by creating an alternative CSSQueue class)
 
 If the iterative boolean is True, then CSS will search for an iterative

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added 
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 - the `AtomStrategy` handles extra parameters when counting, finding equations and sampling
+- `CombinatorialClass.symmetry_invariant`, a value that a class can share with its
+  symmetric images. A search with symmetries then only joins a class to an image that
+  it met before, and no longer makes all of its images.
 
 ### Changed
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.

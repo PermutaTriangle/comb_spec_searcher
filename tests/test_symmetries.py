@@ -1,8 +1,13 @@
-"""Searches with symmetries in the pack."""
+"""Searches with symmetries in the pack, with and without a symmetry invariant."""
+
+from itertools import permutations
+
+import pytest
 
 from comb_spec_searcher import CombinatorialSpecificationSearcher
-from comb_spec_searcher.rule_db import RuleDBForgetStrategy
-from comb_spec_searcher.strategies import SymmetryStrategy
+from comb_spec_searcher.exception import NoMoreClassesToExpandError
+from comb_spec_searcher.rule_db import RuleDB, RuleDBForest, RuleDBForgetStrategy
+from comb_spec_searcher.strategies import StrategyFactory, SymmetryStrategy
 from example import AvoidingWithPrefix, Word, pack
 
 
@@ -44,6 +49,177 @@ class ExchangeLetters(SymmetryStrategy[AvoidingWithPrefix, Word]):
     @classmethod
     def from_dict(cls, d):
         return cls(**d)
+
+
+class Exchanges(StrategyFactory[AvoidingWithPrefix]):
+    """The exchanges of the letters for each of the given orders of them."""
+
+    def __init__(self, *orders):
+        self.orders = orders
+
+    def __call__(self, comb_class):
+        return map(ExchangeLetters, self.orders)
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}{self.orders!r}"
+
+    def __str__(self):
+        return f"exchange the letters for {' or '.join(self.orders)}"
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(*d["orders"])
+
+
+def smallest_image(comb_class):
+    """The smallest prefix and patterns that exchanging letters gives."""
+    orders = map("".join, permutations(comb_class.alphabet))
+    images = (ExchangeLetters(letters)(comb_class).children[0] for letters in orders)
+    return min((image.prefix, image.patterns, image.just_prefix) for image in images)
+
+
+class RecordingSearcher(CombinatorialSpecificationSearcher):
+    """
+    A searcher for the words over a, b and c that avoid the patterns, with exchanges
+    of the letters as symmetries. It expands all there is, and records it in order.
+    """
+
+    def __init__(self, patterns, symmetries, ruledb):
+        self.expanded = []
+        start_class = AvoidingWithPrefix("", patterns, "abc")
+        super().__init__(start_class, pack.add_symmetry(symmetries), ruledb=ruledb)
+        with pytest.raises(NoMoreClassesToExpandError):
+            while True:
+                self.do_level()
+        self.classes = [self.classdb.get_class(label) for label in self.classdb]
+
+    def _expand(self, comb_class, label, strategies, inferral):
+        self.expanded.append((comb_class, strategies))
+        super()._expand(comb_class, label, strategies, inferral)
+
+    def prefixes_expanded(self):
+        return {comb_class.prefix for comb_class, _ in self.expanded}
+
+    def prefixes_met(self):
+        return {comb_class.prefix for comb_class in self.classes}
+
+    def check_specification(self):
+        spec = self.get_specification(minimization_time_limit=0)
+        assert [spec.count_objects_of_size(n) for n in range(7)] == [
+            len(list(self.start_class.objects_of_size(n))) for n in range(7)
+        ]
+
+
+ALL_EXCHANGES = Exchanges("acb", "bac", "bca", "cab", "cba")
+
+
+@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy, RuleDBForest])
+@pytest.mark.parametrize(
+    "patterns, symmetries",
+    [
+        (["aa"], ALL_EXCHANGES),
+        (["aa", "bb", "cc"], ALL_EXCHANGES),
+        (["abc", "bca", "cab"], Exchanges("bca", "cab")),
+        (["aab", "bba"], Exchanges("bac")),
+    ],
+)
+def test_same_search_without_images(monkeypatch, ruledb_class, patterns, symmetries):
+    """
+    With an invariant, the search expands the same classes in the same order as with
+    every image, stores only the classes that it meets, and looks each up once.
+    """
+    every_image = RecordingSearcher(patterns, symmetries, ruledb_class())
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    met_images = RecordingSearcher(patterns, symmetries, ruledb_class())
+    assert met_images.expanded == every_image.expanded
+    assert set(met_images.classes) < set(every_image.classes)
+    assert met_images.func_calls["symmetry expand"] == len(met_images.classes)
+    for comb_class in met_images.classes:
+        assert met_images.classdb.is_empty(comb_class) == comb_class.is_empty()
+    every_image.check_specification()
+    met_images.check_specification()
+
+
+def test_an_image_is_not_expanded(monkeypatch):
+    """Exchanging the letters takes the class with prefix a to those with b and c."""
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    searcher = RecordingSearcher(["aa", "bb", "cc"], ALL_EXCHANGES, RuleDB())
+    assert searcher.prefixes_expanded() == {"", "a", "ab"}
+    assert searcher.prefixes_met() == {"", "a", "b", "c", "aa", "ab", "ac"}
+
+
+def test_an_image_of_an_empty_class_is_empty(monkeypatch):
+    """The class with prefix b is an image of that with prefix a, and is not asked."""
+    asked = []
+
+    def is_empty(comb_class):
+        asked.append(comb_class.prefix)
+        return any(patt in comb_class.prefix for patt in comb_class.patterns)
+
+    monkeypatch.setattr(AvoidingWithPrefix, "is_empty", is_empty)
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    searcher = RecordingSearcher(["a", "b"], Exchanges("bac"), RuleDB())
+    assert "a" in asked and "b" not in asked
+    image = AvoidingWithPrefix("b", ["a", "b"], "abc")
+    assert searcher.classdb.is_empty(image) and "b" not in asked
+
+
+def test_symmetry_that_is_not_its_own_inverse(monkeypatch):
+    """
+    The one symmetry takes a to b, b to c and c to a. The class with prefix b is joined
+    to the one with prefix a by the symmetry of a, and the one with prefix c by its own.
+    """
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    searcher = RecordingSearcher(["ab", "bc", "ca"], Exchanges("bca"), RuleDB())
+    first, *others = (
+        searcher.classdb.get_label(
+            AvoidingWithPrefix(prefix, ["ab", "bc", "ca"], "abc")
+        )
+        for prefix in "abc"
+    )
+    assert all(searcher.ruledb.are_equivalent(first, other) for other in others)
+    assert not {"b", "c"} & searcher.prefixes_expanded()
+    searcher.check_specification()
+
+
+def test_classes_that_share_a_value_but_are_no_images(monkeypatch):
+    """Only the symmetries join classes, however many share a value."""
+    patterns, symmetries = ["aba", "bab"], Exchanges("bac")
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    images_share = RecordingSearcher(patterns, symmetries, RuleDB())
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", lambda self: 0)
+    all_share = RecordingSearcher(patterns, symmetries, RuleDB())
+    assert all_share.expanded == images_share.expanded
+    assert all_share.classes == images_share.classes
+    all_share.check_specification()
+
+
+def test_a_symmetry_of_another_class_joins_nothing(monkeypatch):
+    """
+    The symmetries give every class the rule that takes the prefix b to the prefix a.
+    It joins these two classes, and no other class to the one with prefix a.
+    """
+
+    class OneRule(Exchanges):
+        def __call__(self, comb_class):
+            yield ExchangeLetters("bac")(AvoidingWithPrefix("b", ["aa", "bb"], "abc"))
+
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", lambda self: 0)
+    searcher = RecordingSearcher(["aa", "bb"], OneRule(), RuleDB())
+    assert "a" in searcher.prefixes_expanded()
+    assert "b" not in searcher.prefixes_expanded()
+    searcher.check_specification()
+
+
+def test_forest_without_reverse_rules(monkeypatch):
+    """
+    The class that is not expanded gets its counts from the image that is, also when
+    the forest does not add the reverse of a rule.
+    """
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    ruledb = RuleDBForest(reverse=False)
+    searcher = RecordingSearcher(["aa", "bb"], Exchanges("bac"), ruledb)
+    searcher.check_specification()
 
 
 def test_forget_strategy_that_was_not_applied():
