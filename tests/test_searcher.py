@@ -107,3 +107,18 @@ def test_first_answer_after_a_cycle_joins_the_root(ruledb_class):
             searcher.do_level()
     spec = searcher.get_specification(minimization_time_limit=0)
     assert [spec.count_objects_of_size(n) for n in range(7)] == [1, 2, 3, 5, 8, 13, 21]
+
+
+@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy])
+def test_iterative_with_a_symmetry(ruledb_class):
+    """
+    The rules of an iterative specification may use the root, also when a symmetry
+    makes the root equivalent to another class.
+    """
+    start_class = AvoidingWithPrefix("", ["a"], ["a", "b"])
+    it_pack = pack.add_symmetry(SwapLetters()).make_iterative("iterative")
+    searcher = CombinatorialSpecificationSearcher(
+        start_class, it_pack, ruledb=ruledb_class()
+    )
+    spec = searcher.auto_search()
+    assert [spec.count_objects_of_size(n) for n in range(7)] == [1] * 7
