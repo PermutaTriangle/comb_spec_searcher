@@ -82,17 +82,18 @@ class ParallelInfo(Generic[CombinatorialClassType, CombinatorialObjectType]):
             raise RuntimeError("Only searcher supported rule db is `RuleDB`.")
         self.ruledb: RuleDB = self.searcher.ruledb
 
-        # Root eq label and actual class
-        self.root_eq_label: int = self.searcher.ruledb.equivdb[
-            self.searcher.start_label
-        ]
-        self.root_class = self.searcher.classdb.get_class(self.searcher.start_label)
-
         # Atom information for comparing them
         self.atom_map: Dict[int, Tuple[int, Terms]] = {}
 
         # Used to filter out impossible matchings to avoid unnecessary expansions
         self.eq_label_rules = self._construct_eq_label_rules()
+
+        # Root eq label and actual class. Constructing the rules connects the cycles
+        # of one-way rules, which can change the eq label, so it comes after them.
+        self.root_eq_label: int = self.searcher.ruledb.equivdb[
+            self.searcher.start_label
+        ]
+        self.root_class = self.searcher.classdb.get_class(self.searcher.start_label)
 
     def _expand(self, additional_levels: int) -> None:
         """Expand until at least one spec exists and after that some
