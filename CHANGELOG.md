@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   preserve the CSS version under test when installing Tilings.
 - Bug in `CombinatorialSpecification.get_rule` which broke
   the equality of `EmptyStrategy` rules in specs.
+- Bug in `RuleDB.has_specification`, which could answer `False` the first time
+  it was asked after a cycle of one-way rules made the root equivalent to another
+  class. `auto_search` could then raise `SpecificationNotFound` for a class with
+  a specification.
+- Bug in the iterative search with `RuleDB`, which missed the specifications whose
+  rules use the root when the root is equivalent to another class, such as its
+  image under a symmetry.
+- Bug in `ParallelInfo` with `additional_levels`, whose `root_eq_label` could have
+  no rules when the additional levels made the root equivalent to another class.
 
 ## [4.3.0] - 2025-06-13
 ### Changed

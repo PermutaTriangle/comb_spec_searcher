@@ -70,7 +70,9 @@ class RuleDBBase(RuleDBAbstract):
         if self._pruned_dict is None:
             rules_dict = self.rules_up_to_equivalence()
             if self.iterative:
-                rules_dict = iterative_prune(rules_dict, root=self.root_label)
+                rules_dict = iterative_prune(
+                    rules_dict, root=self.equivdb[self.root_label]
+                )
             else:
                 prune(rules_dict)
             self._pruned_dict = rules_dict
@@ -219,8 +221,25 @@ class RuleDBBase(RuleDBAbstract):
     ################################################################
 
     def has_specification(self) -> bool:
-        """Return True if a specification has been found, false otherwise."""
-        return self.equivdb[self.root_label] in self.pruned_dict
+        """
+        Return True if a specification has been found, False otherwise.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> searcher.ruledb.has_specification()
+            False
+            >>> for _ in range(3):
+            ...     searcher.do_level()
+            >>> searcher.ruledb.has_specification()
+            True
+        """
+        # Computing the pruned dict connects the cycles of one-way rules, which can
+        # change the label that represents the root, so it has to come first.
+        pruned_dict = self.pruned_dict
+        return self.equivdb[self.root_label] in pruned_dict
 
     def rule_from_equivalence_rule(
         self, eqv_start: int, eqv_ends: Iterable[int]
