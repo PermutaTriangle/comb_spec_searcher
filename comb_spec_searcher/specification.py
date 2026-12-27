@@ -254,6 +254,9 @@ class CombinatorialSpecification(
             ruledb=ruledb,
             debug=False,
             expand_verified=continue_expanding_verified,
+            # The search never meets the classes of these rules, so invariants would
+            # not show that a class is an image of one of them
+            every_symmetric_image=True,
         )
         for rule in spec_rules:
             ruledb.add(
