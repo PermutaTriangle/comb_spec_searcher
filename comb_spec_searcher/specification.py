@@ -263,6 +263,10 @@ class CombinatorialSpecification(
             )
         ruledb.reverse = reverse
         css.classqueue = DefaultQueue(css.strategy_pack)
+        for comb_class in classes_to_expand:
+            label_to_expand = css.classdb.get_label(comb_class)
+            css.classqueue.add(label_to_expand)
+            css.try_verify(comb_class, label_to_expand)
         # The root may never be expanded here, so its images are not stopped
         css.stop_images_of_start_class = False
         if css.symmetries:
@@ -272,10 +276,6 @@ class CombinatorialSpecification(
             ):
                 # pylint: disable=protected-access
                 css._join_parent(comb_class, css.classdb.get_label(comb_class))
-        for comb_class in classes_to_expand:
-            label_to_expand = css.classdb.get_label(comb_class)
-            css.classqueue.add(label_to_expand)
-            css.try_verify(comb_class, label_to_expand)
         logger.info(css.run_information())
         try:
             # pylint: disable=protected-access
