@@ -271,9 +271,8 @@ class CombinatorialSpecification(
         css.stop_images_of_start_class = False
         if css.symmetries:
             # The search has not met these classes, but it may meet images of them
-            for comb_class in chain(
-                (rule.comb_class for rule in spec_rules), classes_to_expand
-            ):
+            rule_classes = [rule.comb_class for rule in spec_rules]
+            for comb_class in rule_classes + list(classes_to_expand):
                 # pylint: disable=protected-access
                 css._join_parent(comb_class, css.classdb.get_label(comb_class))
         logger.info(css.run_information())
