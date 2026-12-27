@@ -67,6 +67,9 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
     to the given strategies and search for a combinatorial specification.
     """
 
+    # False in a search from other classes, which may never expand the start class
+    stop_images_of_start_class = True
+
     def __init__(
         self,
         start_class: CombinatorialClassType,
@@ -122,8 +125,6 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         self.labels_by_symmetry_invariant: Dict[Hashable, List[int]] = defaultdict(list)
         # The labels with each invariant that had a rule before they were met
         self.parents_by_symmetry_invariant: Dict[Hashable, List[int]] = {}
-        # False in a search from other classes, which may never expand the start class
-        self.stop_images_of_start_class = True
         self.inferral_expanded: Set[int] = set()
         self.try_verify(start_class, self.start_label)
         if self.symmetries:
