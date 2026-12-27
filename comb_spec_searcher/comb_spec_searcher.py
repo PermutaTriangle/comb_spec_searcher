@@ -122,6 +122,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         self.labels_by_symmetry_invariant: Dict[Hashable, List[int]] = defaultdict(list)
         # The labels with each invariant that had a rule before they were met
         self.parents_by_symmetry_invariant: Dict[Hashable, List[int]] = {}
+        # False in a search from other classes, which may never expand the start class
+        self.stop_images_of_start_class = True
         self.inferral_expanded: Set[int] = set()
         self.try_verify(start_class, self.start_label)
         if self.symmetries:
@@ -317,7 +319,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
 
         If the class has a symmetry invariant, it is only joined to the images that the
         rules have already. No other image is added, as it would prove nothing. If one
-        of them was met before, that one is expanded in place of this class.
+        of them was met before, that one is expanded in place of this class, unless it
+        is the start class and `stop_images_of_start_class` is False.
         """
         invariant = comb_class.symmetry_invariant()
         if invariant is not None:
@@ -325,12 +328,16 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             labels_met = self.labels_by_symmetry_invariant[invariant]
             for image_label in labels_met:
                 if self._join_images(label, image_label):
-                    self.classqueue.set_stop_yielding(label)
+                    if (
+                        image_label != self.start_label
+                        or self.stop_images_of_start_class
+                    ):
+                        self.classqueue.set_stop_yielding(label)
                     return
             labels_met.append(label)
             for parent_label in self.parents_by_symmetry_invariant.get(invariant, ()):
-                if parent_label != label:
-                    self._join_images(label, parent_label)
+                if parent_label != label and self._join_images(label, parent_label):
+                    self.classqueue.set_stop_yielding(parent_label)
             return
         sym_labels = set([label])
         empty = self.classdb.is_empty(comb_class, label)
