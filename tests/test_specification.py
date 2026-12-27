@@ -8,8 +8,9 @@ import sympy
 from comb_spec_searcher import (
     CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
+    StrategyFactory,
 )
-from comb_spec_searcher.exception import InvalidOperationError
+from comb_spec_searcher.exception import InvalidOperationError, SpecificationNotFound
 from comb_spec_searcher.rule_db import RuleDBForest, RuleDBForgetStrategy
 from comb_spec_searcher.specification import Derivation
 from comb_spec_searcher.strategies import AtomStrategy
@@ -187,6 +188,110 @@ def test_expand_size1_spec():
     new_spec = spec.expand_verified()
     assert new_spec.number_of_rules() > 1
     assert new_spec.count_objects_of_size(10) == 511
+
+
+def test_empty_classes_are_not_expanded():
+    """
+    No strategy is applied to an empty class when a specification is expanded.
+
+    The pack has no strategy for the words with prefix b, so the expansion must fail.
+    But there are no words with prefix aa, and a strategy would say that they are an a
+    and a word with prefix a. By the reverse of that rule there would be no words with
+    prefix a either, and the expansion would succeed.
+    """
+
+    class NoneForPrefixB(StrategyFactory):
+        def __call__(self, comb_class):
+            if len(comb_class.prefix) > 1:
+                yield RemoveFrontOfPrefix()
+            elif comb_class.prefix != "b":
+                yield ExpansionStrategy()
+
+        def __repr__(self):
+            return f"{self.__class__.__name__}()"
+
+        def __str__(self):
+            return "no strategy for the prefix b"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+    strategies = StrategyPack([NoneForPrefixB()], [], [], pack.ver_strats, "none for b")
+
+    class VerifyAllWords(VerificationStrategy):
+        def verified(self, comb_class):
+            return comb_class == AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
+        def formal_step(self):
+            return "all the words are verified"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+        def pack(self, comb_class):
+            return strategies
+
+    start_class = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+    verified_pack = strategies.add_verification(VerifyAllWords())
+    spec = CombinatorialSpecificationSearcher(start_class, verified_pack).auto_search()
+    with pytest.raises(SpecificationNotFound):
+        spec.expand_verified()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("prefix", ["", "aa"])
+def test_no_strategy_meets_an_empty_class(prefix, reverse):
+    """
+    The expansion applies no strategy to the empty class of the words with prefix aa,
+    with and without reverse rules, also when that class is the one asked for.
+    """
+    empty_expanded = []
+
+    class RecordEmpty(StrategyFactory):
+        def __call__(self, comb_class):
+            if comb_class.is_empty():
+                empty_expanded.append(comb_class)
+            if len(comb_class.prefix) > 1:
+                yield RemoveFrontOfPrefix()
+            else:
+                yield ExpansionStrategy()
+
+        def __repr__(self):
+            return f"{self.__class__.__name__}()"
+
+        def __str__(self):
+            return "record the empty classes"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+    strategies = StrategyPack([RecordEmpty()], [], [], pack.ver_strats, "record")
+
+    class VerifyAllWords(VerificationStrategy):
+        def verified(self, comb_class):
+            return comb_class == AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
+        def formal_step(self):
+            return "all the words are verified"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+        def pack(self, comb_class):
+            return strategies
+
+    start_class = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+    verified_pack = strategies.add_verification(VerifyAllWords())
+    spec = CombinatorialSpecificationSearcher(start_class, verified_pack).auto_search()
+    empty_expanded.clear()
+    new_spec = spec.expand_comb_class(
+        AvoidingWithPrefix(prefix, ["aa"], ["a", "b"]),
+        strategies,
+        reverse=reverse,
+        continue_expanding_verified=True,
+    )
+    assert not empty_expanded
+    assert [new_spec.count_objects_of_size(n) for n in range(6)] == [0, 1, 1, 2, 3, 5]
 
 
 def test_cant_count_unexpanded():

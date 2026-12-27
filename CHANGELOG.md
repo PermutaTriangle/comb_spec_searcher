@@ -77,6 +77,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   image under a symmetry.
 - Bug in `ParallelInfo` with `additional_levels`, whose `root_eq_label` could have
   no rules when the additional levels made the root equivalent to another class.
+- Bug in `CombinatorialSpecification.expand_comb_classes`, which applied the strategies
+  to empty classes too when it went on to expand verified classes. The second try of
+  `expand_verified` does that. A strategy can give a wrong rule for an empty class, and
+  a wrong specification could be found with it.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
