@@ -4,7 +4,6 @@ import json
 import pytest
 
 from comb_spec_searcher import (
-    AtomStrategy,
     CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
     StrategyFactory,
@@ -212,9 +211,7 @@ def test_empty_classes_are_not_expanded():
         def from_dict(self, d):
             raise NotImplementedError
 
-    strategies = StrategyPack(
-        [NoneForPrefixB()], [], [], [AtomStrategy()], "none for b"
-    )
+    strategies = StrategyPack([NoneForPrefixB()], [], [], pack.ver_strats, "none for b")
 
     class VerifyAllWords(VerificationStrategy):
         def verified(self, comb_class):
