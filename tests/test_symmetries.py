@@ -444,16 +444,6 @@ def fixture_check_expansion(monkeypatch, request):
     monkeypatch.setattr(CombinatorialSpecificationSearcher, "_expand", expand)
 
     def check(patterns, spec_strategies, strategies, symmetries, reverse=True):
-        rules = [
-            strategy(AvoidingWithPrefix(prefix, patterns, "abc"))
-            for prefix, strategy in spec_strategies.items()
-        ]
-        root = rules[0].comb_class
-        to_expand = [
-            rule.comb_class for rule in rules if isinstance(rule.strategy, ExpandLater)
-        ]
-        children = set(chain.from_iterable(rule.children for rule in rules))
-        rules += [AtomStrategy()(child) for child in children if child.is_atom()]
         expansions = StrategyPack(
             [],
             [],
@@ -464,8 +454,17 @@ def fixture_check_expansion(monkeypatch, request):
         )
         for invariant in (lambda comb_class: None, invariants[request.param]):
             monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
+            # Made anew each time, as a rule and its copies share what they counted
+            rules = [
+                strategy(AvoidingWithPrefix(prefix, patterns, "abc"))
+                for prefix, strategy in spec_strategies.items()
+            ]
+            children = set(chain.from_iterable(rule.children for rule in rules))
+            rules += [AtomStrategy()(child) for child in children if child.is_atom()]
+            root = rules[0].comb_class
+            later = [r.comb_class for r in rules if isinstance(r.strategy, ExpandLater)]
             spec = CombinatorialSpecification(root, rules).expand_comb_classes(
-                to_expand, expansions, reverse, continue_expanding_verified=False
+                later, expansions, reverse, continue_expanding_verified=False
             )
             assert [spec.count_objects_of_size(n) for n in range(7)] == [
                 len(list(root.objects_of_size(n))) for n in range(7)
