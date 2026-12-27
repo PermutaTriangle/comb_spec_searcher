@@ -479,3 +479,55 @@ def test_an_expansion_makes_every_image(monkeypatch):
     spec = spec.expand_comb_class(others[-1], expansions, False, False)
     assert [spec.count_objects_of_size(n) for n in range(7)] == [1, 2, 2, 2, 2, 2, 2]
     assert not asked
+
+
+class VerifiedBy(VerificationStrategy[AvoidingWithPrefix, Word]):
+    """Verify the words with each of the given prefixes by those with some others."""
+
+    def __init__(self, others):
+        self.others = others
+        super().__init__(ignore_parent=False)
+
+    def decomposition_function(self, comb_class):
+        if not self.verified(comb_class):
+            return None
+        return tuple(
+            AvoidingWithPrefix(prefix, comb_class.patterns, comb_class.alphabet)
+            for prefix in self.others[comb_class.prefix]
+        )
+
+    def shifts(self, comb_class, children=None):
+        return (0,) * len(self.others[comb_class.prefix])
+
+    def verified(self, comb_class):
+        return not comb_class.just_prefix and comb_class.prefix in self.others
+
+    def formal_step(self):
+        return "verified by others"
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
+
+
+@pytest.mark.parametrize("invariant", [smallest_image, lambda comb_class: 0])
+def test_a_root_that_verification_leads_back_to(monkeypatch, invariant):
+    """
+    The root, with prefix a, is verified by the words with prefixes ab and b, and those
+    with ab by the root. So it is met before its image b, and once more after it. That
+    must not join it to b and stop it, as b is stopped already.
+    """
+    strategies = StrategyPack(
+        [RemoveFrontOfPrefix()],
+        [],
+        [[ExpansionStrategy()]],
+        [AtomStrategy(), VerifiedBy({"a": ("ab", "b"), "ab": "a"})],
+        "a root that is met twice",
+    )
+    arguments = ["aa", "bb", "cc"], ALL_EXCHANGES
+    every_image = RecordingSearcher(*arguments, RuleDBForest(), "a", strategies)
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
+    searcher = RecordingSearcher(*arguments, RuleDBForest(), "a", strategies)
+    assert searcher.expanded == every_image.expanded
+    assert "a" in searcher.prefixes_expanded()
+    searcher.check_specification()
