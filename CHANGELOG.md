@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   preserve the CSS version under test when installing Tilings.
 - Bug in `CombinatorialSpecification.get_rule` which broke
   the equality of `EmptyStrategy` rules in specs.
+- Bug in `CombinatorialSpecification.expand_comb_classes`, which applied the strategies
+  to empty classes too when it went on to expand verified classes. The second try of
+  `expand_verified` does that. A strategy can give a wrong rule for an empty class, and
+  a wrong specification could be found with it.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
