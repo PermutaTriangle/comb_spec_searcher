@@ -337,6 +337,27 @@ def test_every_parent_is_joined_to_its_image(monkeypatch):
     assert all(searcher.ruledb.are_equivalent(first, other) for other in others)
 
 
+def test_a_parent_that_is_met_later_is_expanded(monkeypatch):
+    """
+    The class with prefix a has a rule before it is met. It is expanded like any other
+    class, also when one that shares its value, but is no image of it, is met later.
+    """
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", lambda self: 0)
+    a_before_start = RulesFor("", ExpansionStrategy(), "a", "")
+    strategies = StrategyPack(
+        [RemoveFrontOfPrefix(), a_before_start],
+        [],
+        [[ExpansionStrategy()]],
+        [AtomStrategy()],
+        "the rule of a first",
+    )
+    patterns, symmetries = ["aa", "bb"], Exchanges("bac")
+    searcher = RecordingSearcher(patterns, symmetries, RuleDB(), "", strategies)
+    assert {"a", "c"} <= searcher.prefixes_expanded()
+    assert "b" not in searcher.prefixes_expanded()
+    searcher.check_specification()
+
+
 def test_a_symmetry_of_another_class_joins_nothing(monkeypatch):
     """
     The symmetries give every class the rule that takes the prefix b to the prefix a.

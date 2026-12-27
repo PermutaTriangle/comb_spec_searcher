@@ -336,8 +336,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
                     return
             labels_met.append(label)
             for parent_label in self.parents_by_symmetry_invariant.get(invariant, ()):
-                if parent_label != label and self._join_images(label, parent_label):
-                    self.classqueue.set_stop_yielding(parent_label)
+                if parent_label != label:
+                    self._join_images(label, parent_label)
             return
         sym_labels = set([label])
         empty = self.classdb.is_empty(comb_class, label)
