@@ -152,6 +152,38 @@ def test_same_search_without_images(monkeypatch, ruledb_class, patterns, symmetr
     met_images.check_specification()
 
 
+def test_a_value_for_some_classes_only(monkeypatch):
+    """The search makes every image of the classes that have no value."""
+
+    def value(comb_class):
+        return smallest_image(comb_class) if len(comb_class.prefix) == 1 else None
+
+    every_image = RecordingSearcher(["aa"], ALL_EXCHANGES, RuleDB())
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", value)
+    searcher = RecordingSearcher(["aa"], ALL_EXCHANGES, RuleDB())
+    assert searcher.expanded == every_image.expanded
+    assert set(searcher.classes) < set(every_image.classes)
+
+
+def test_symmetries_given_one_by_one(monkeypatch):
+    """The symmetries can be strategies of their own, and not only one factory."""
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    patterns = ["aa", "bb", "cc"]
+    from_factory = RecordingSearcher(patterns, ALL_EXCHANGES, RuleDB())
+    strategies = StrategyPack(
+        [RemoveFrontOfPrefix()],
+        [],
+        [[ExpansionStrategy()]],
+        [AtomStrategy()],
+        "four symmetries",
+        symmetries=map(ExchangeLetters, ("acb", "bac", "bca", "cab")),
+    )
+    one_by_one = RecordingSearcher(
+        patterns, Exchanges("cba"), RuleDB(), strategies=strategies
+    )
+    assert one_by_one.expanded == from_factory.expanded
+
+
 def test_an_image_is_not_expanded(monkeypatch):
     """Exchanging the letters takes the class with prefix a to those with b and c."""
     monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
@@ -194,13 +226,17 @@ def test_symmetry_that_is_not_its_own_inverse(monkeypatch):
     searcher.check_specification()
 
 
-def test_classes_that_share_a_value_but_are_no_images(monkeypatch):
-    """Only the symmetries join classes, however many share a value."""
+@pytest.mark.parametrize("prefix", ["", "ab"])
+def test_classes_that_share_a_value_but_are_no_images(monkeypatch, prefix):
+    """
+    Only the symmetries join classes, however many share a value. An image is found
+    also when it is neither the first nor the last of them that was met.
+    """
     patterns, symmetries = ["aba", "bab"], Exchanges("bac")
     monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
-    images_share = RecordingSearcher(patterns, symmetries, RuleDB())
+    images_share = RecordingSearcher(patterns, symmetries, RuleDB(), prefix)
     monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", lambda self: 0)
-    all_share = RecordingSearcher(patterns, symmetries, RuleDB())
+    all_share = RecordingSearcher(patterns, symmetries, RuleDB(), prefix)
     assert all_share.expanded == images_share.expanded
     assert all_share.classes == images_share.classes
     all_share.check_specification()
@@ -272,6 +308,23 @@ def test_image_that_is_only_a_parent(
     assert prefixes == ["cc", "b"]
 
 
+def test_every_parent_is_joined_to_its_image(monkeypatch):
+    """Two classes that are only parents, with prefixes b and c, have the image a."""
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    expand = RulesFor("ca", ExpansionStrategy(), "b", "c")
+    remove_c = RulesFor("ca", RemoveFrontOfPrefix(), "ca")
+    strategies = StrategyPack([expand], [], [[remove_c]], [AtomStrategy()], "others")
+    patterns = ["aa", "bb", "cc"]
+    searcher = RecordingSearcher(patterns, ALL_EXCHANGES, RuleDB(), "ca", strategies)
+    first, *others = (
+        searcher.classdb.get_label(AvoidingWithPrefix(prefix, patterns, "abc"))
+        for prefix in "abc"
+    )
+    assert first in searcher.symmetry_expanded
+    assert not searcher.symmetry_expanded.intersection(others)
+    assert all(searcher.ruledb.are_equivalent(first, other) for other in others)
+
+
 def test_a_symmetry_of_another_class_joins_nothing(monkeypatch):
     """
     The symmetries give every class the rule that takes the prefix b to the prefix a.
@@ -318,16 +371,28 @@ def test_forest_without_reverse_rules_when_the_image_has_the_rule(
     searcher.check_specification()
 
 
-def test_forget_strategy_that_was_not_applied():
+@pytest.mark.parametrize(
+    "letters, counts",
+    [("ba", [0, 1, 2, 3, 5, 8, 13]), ("acb", [0, 1, 3, 8, 22, 60, 164])],
+)
+def test_forget_strategy_that_was_not_applied(letters, counts):
     """
     Only the image of the start class is worked from, so no initial strategy is applied
-    to the start class. The words that one would give were never met, and the strategy
-    of the start class still has to be found again.
+    to the start class. With two letters, no words that one would give were met. With
+    three, only some were. The strategy of the start class still has to be found again.
     """
-    start_class = AvoidingWithPrefix("b", ["aa"], "ab")
-    to_image = ExchangeLetters("ba", ignore_parent=True, workable=True)
+    start_class = AvoidingWithPrefix("b", ["aa"], sorted(letters))
+    to_image = ExchangeLetters(letters, ignore_parent=True, workable=True)
     searcher = CombinatorialSpecificationSearcher(
         start_class, pack.add_inferral(to_image), ruledb=RuleDBForgetStrategy()
     )
     spec = searcher.auto_search()
-    assert [spec.count_objects_of_size(n) for n in range(7)] == [0, 1, 2, 3, 5, 8, 13]
+    assert [spec.count_objects_of_size(n) for n in range(7)] == counts
+
+
+def test_forget_strategy_passes_over_an_image_not_met(monkeypatch):
+    """The first images that the factory gives were not met, and a later one was."""
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
+    symmetries = Exchanges("cba", "acb", "cab", "bca", "bac")
+    searcher = RecordingSearcher(["aa"], symmetries, RuleDBForgetStrategy(), "c")
+    searcher.check_specification()
