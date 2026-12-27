@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   rule cannot map an object forward, a cache keeps the derivations found, and an
   `InvalidOperationError` is raised for a class with no rule, a rule with too
   few images, or a derivation that comes back to where it is
+- `CombinatorialClass.symmetry_invariant`, a value that a class can share with its
+  symmetric images. A search with symmetries then only joins a class to an image that
+  it met before, and no longer makes all of its images. It still makes them with the
+  new option `every_symmetric_image` of `CombinatorialSpecificationSearcher`, which the
+  expansion of a specification uses.
 
 ### Changed
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.
@@ -81,6 +86,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   to empty classes too when it went on to expand verified classes. The second try of
   `expand_verified` does that. A strategy can give a wrong rule for an empty class, and
   a wrong specification could be found with it.
+- Bug in `RuleDBForgetStrategy`, which could not retrieve a rule of a class to which
+  some strategy of the pack was never applied, such as one that an inferral strategy
+  replaced by its child.
 
 ## [4.3.0] - 2025-06-13
 ### Changed

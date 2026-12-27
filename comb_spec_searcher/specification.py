@@ -297,6 +297,9 @@ class CombinatorialSpecification(
             ruledb=ruledb,
             debug=False,
             expand_verified=continue_expanding_verified,
+            # The search never meets the classes of these rules, so invariants would
+            # not show that a class is an image of one of them
+            every_symmetric_image=True,
         )
         # Set before the rules are added, as their empty classes are stopped in it
         css.classqueue = DefaultQueue(css.strategy_pack)
