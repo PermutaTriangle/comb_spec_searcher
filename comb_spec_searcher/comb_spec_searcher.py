@@ -316,8 +316,8 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         Add symmetries of combinatorial class to the database.
 
         If the class has a symmetry invariant, it is only joined to the images that the
-        rules have already. No other image is made, as it would add nothing. If one of
-        them was met before, that one is expanded in place of this class.
+        rules have already. No other image is added, as it would prove nothing. If one
+        of them was met before, that one is expanded in place of this class.
         """
         invariant = comb_class.symmetry_invariant()
         if invariant is not None:

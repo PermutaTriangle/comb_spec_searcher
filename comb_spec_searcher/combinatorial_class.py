@@ -211,8 +211,8 @@ class CombinatorialClass(Generic[CombinatorialObjectType], abc.ABC):
         Return a value that the class shares with all of its symmetric images.
 
         A search with symmetries in its pack uses it to notice that a class is an image
-        of one that it met before, and makes no other images. By default it is None, and
-        then the search makes every image of the classes that it meets.
+        of one that it met before, in place of making all of its images. By default it
+        is None, and then the search makes every image of the classes that it meets.
 
         Other classes may have the same value, as the search checks with the symmetries.
         That takes time, so a good value is quick to find and shared by few of them. The
@@ -226,10 +226,10 @@ class CombinatorialClass(Generic[CombinatorialObjectType], abc.ABC):
             >>> class SymmetricWords(AvoidingWithPrefix):
             ...     def symmetry_invariant(self):
             ...         return len(self.prefix), tuple(sorted(map(len, self.patterns)))
-            >>> SymmetricWords("a", ["abb"], ["a", "b"]).symmetry_invariant()
-            (1, (3,))
-            >>> SymmetricWords("b", ["baa"], ["a", "b"]).symmetry_invariant()
-            (1, (3,))
+            >>> SymmetricWords("a", ["aa", "bb"], ["a", "b"]).symmetry_invariant()
+            (1, (2, 2))
+            >>> SymmetricWords("b", ["aa", "bb"], ["a", "b"]).symmetry_invariant()
+            (1, (2, 2))
         """
         # pylint: disable=no-self-use
         return None
