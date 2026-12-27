@@ -1,5 +1,6 @@
 """Searches with symmetries in the pack, with and without a symmetry invariant."""
 
+from functools import partial
 from itertools import chain, permutations
 
 import pytest
@@ -233,7 +234,10 @@ class RulesFor(StrategyFactory[AvoidingWithPrefix]):
         raise NotImplementedError
 
 
-@pytest.mark.parametrize("ruledb_class", [RuleDB, RuleDBForgetStrategy, RuleDBForest])
+@pytest.mark.parametrize(
+    "ruledb_class",
+    [RuleDB, RuleDBForgetStrategy, RuleDBForest, partial(RuleDBForest, reverse=False)],
+)
 @pytest.mark.parametrize("invariant", [smallest_image, lambda comb_class: 0])
 @pytest.mark.parametrize("image_is_first", [True, False])
 def test_image_that_is_only_a_parent(
@@ -293,6 +297,24 @@ def test_forest_without_reverse_rules(monkeypatch):
     monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", smallest_image)
     ruledb = RuleDBForest(reverse=False)
     searcher = RecordingSearcher(["aa", "bb"], Exchanges("bac"), ruledb)
+    searcher.check_specification()
+
+
+@pytest.mark.parametrize("invariant", [lambda comb_class: None, smallest_image])
+def test_forest_without_reverse_rules_when_the_image_has_the_rule(
+    monkeypatch, invariant
+):
+    """
+    The class with prefix a is met before its image with prefix b, but it has no rule
+    of its own. So it gets its counts from the image.
+    """
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
+    first = RulesFor("", ExpansionStrategy(), "")
+    second = RulesFor("a", ExpansionStrategy(), "b")
+    strategies = StrategyPack([first], [], [[second]], [AtomStrategy()], "others")
+    patterns = ["aa", "ab", "ba", "bb", "c"]
+    ruledb = RuleDBForest(reverse=False)
+    searcher = RecordingSearcher(patterns, Exchanges("bac"), ruledb, "", strategies)
     searcher.check_specification()
 
 

@@ -8,7 +8,7 @@ import warnings
 from collections import defaultdict
 from collections.abc import Hashable
 from datetime import timedelta
-from itertools import product
+from itertools import chain
 from typing import (
     Any,
     Dict,
@@ -368,22 +368,28 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         """
         Join two classes if a symmetry of the pack takes one of them to the other.
 
-        The rule that joins them is one of the first class, if there is such a rule.
-        Return False if no symmetry takes either class to the other.
+        Each of the two gets its rule to the other, if there is one, as a database may
+        use a rule only for its parent. Return False if there is no such rule.
         """
         comb_class = self.classdb.get_class(label)
         image = self.classdb.get_class(image_label)
-        directions = ((comb_class, label, image), (image, image_label, comb_class))
-        for (start, start_label, end), strategy_generator in product(
-            directions, self.symmetries
+        joined = False
+        for start, start_label, end in (
+            (comb_class, label, image),
+            (image, image_label, comb_class),
         ):
-            for _, end_labels, rule in self._expand_class_with_strategy(
-                start, strategy_generator, label=start_label, image=end
-            ):
+            rules = chain.from_iterable(
+                self._expand_class_with_strategy(
+                    start, strategy_generator, label=start_label, image=end
+                )
+                for strategy_generator in self.symmetries
+            )
+            for _, end_labels, rule in rules:
                 self.classdb.set_empty(label, self.classdb.is_empty(image, image_label))
                 self.ruledb.add(start_label, end_labels, rule)
-                return True
-        return False
+                joined = True
+                break
+        return joined
 
     def _inferral_expand(
         self,
