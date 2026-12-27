@@ -263,6 +263,16 @@ class CombinatorialSpecification(
             )
         ruledb.reverse = reverse
         css.classqueue = DefaultQueue(css.strategy_pack)
+        if css.symmetries:
+            # The images of the root among these classes are joined to it now, and other
+            # images when the search meets them. It does not work from the root here, so
+            # the root is then not taken as met, for its images to be expanded too.
+            for comb_class in chain(
+                (rule.comb_class for rule in spec_rules), classes_to_expand
+            ):
+                # pylint: disable=protected-access
+                css._join_parent(comb_class, css.classdb.get_label(comb_class))
+            css.labels_by_symmetry_invariant.clear()
         for comb_class in classes_to_expand:
             label_to_expand = css.classdb.get_label(comb_class)
             css.classqueue.add(label_to_expand)

@@ -7,12 +7,17 @@ import pytest
 
 from comb_spec_searcher import (
     AtomStrategy,
+    CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
     StrategyPack,
 )
 from comb_spec_searcher.exception import NoMoreClassesToExpandError
 from comb_spec_searcher.rule_db import RuleDB, RuleDBForest, RuleDBForgetStrategy
-from comb_spec_searcher.strategies import StrategyFactory, SymmetryStrategy
+from comb_spec_searcher.strategies import (
+    StrategyFactory,
+    SymmetryStrategy,
+    VerificationStrategy,
+)
 from example import (
     AvoidingWithPrefix,
     ExpansionStrategy,
@@ -396,3 +401,111 @@ def test_forget_strategy_passes_over_an_image_not_met(monkeypatch):
     symmetries = Exchanges("cba", "acb", "cab", "bca", "bac")
     searcher = RecordingSearcher(["aa"], symmetries, RuleDBForgetStrategy(), "c")
     searcher.check_specification()
+
+
+class ExpandLater(VerificationStrategy[AvoidingWithPrefix, Word]):
+    """Verify the words that it is applied to, which are to be expanded later."""
+
+    def verified(self, comb_class):
+        return True
+
+    def formal_step(self):
+        return "to be expanded"
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(**d)
+
+
+@pytest.mark.parametrize(
+    "invariant", [lambda comb_class: None, smallest_image, lambda comb_class: 0]
+)
+@pytest.mark.parametrize(
+    "patterns, spec_strategies, pack_strategies, letters",
+    [
+        pytest.param(
+            ["aa", "bb", "c"],
+            {
+                "": ExpansionStrategy(),
+                "a": ExpansionStrategy(),
+                "ab": RemoveFrontOfPrefix(),
+                "b": ExpandLater(),
+            },
+            {"b": ExpansionStrategy()},
+            "bac",
+            id="ba gets the counts of its image ab",
+        ),
+        pytest.param(
+            ["aa", "bb", "cc"],
+            {"a": ExchangeLetters("bac"), "b": ExpandLater()},
+            {
+                "b": ExchangeLetters("acb", workable=True),
+                "c": ExpansionStrategy(),
+                "ca": RemoveFrontOfPrefix(),
+                "cb": RemoveFrontOfPrefix(),
+            },
+            "cba",
+            id="c is expanded though it is an image of the root a",
+        ),
+        pytest.param(
+            ["aa", "ab", "ba", "bb", "ac", "bc", "cc"],
+            {
+                "c": ExpansionStrategy(),
+                "cb": RemoveFrontOfPrefix(),
+                "b": ExpandLater(),
+                "ca": ExpandLater(),
+            },
+            {"ca": RemoveFrontOfPrefix(), "a": ExpansionStrategy()},
+            "bac",
+            id="b has no rule and gets the counts of its image a",
+        ),
+        pytest.param(
+            ["aa", "ba", "bc", "cc"],
+            {
+                "c": ExpansionStrategy(),
+                "ca": RemoveFrontOfPrefix(),
+                "cb": ExpandLater(),
+                "a": ExpansionStrategy(),
+                "ab": RemoveFrontOfPrefix(),
+                "ac": RemoveFrontOfPrefix(),
+                "b": ExpansionStrategy(),
+                "bb": RemoveFrontOfPrefix(),
+            },
+            {},
+            "cba",
+            id="the root c gets the counts of its image a at once",
+        ),
+    ],
+)
+def test_expand_classes_of_a_specification(
+    monkeypatch, invariant, patterns, spec_strategies, pack_strategies, letters
+):
+    """
+    Classes of a specification are expanded with a pack that has a symmetry. An image
+    of any class of the specification is joined to that class, but still expanded.
+    """
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
+    rules = [
+        strategy(AvoidingWithPrefix(prefix, patterns, "abc"))
+        for prefix, strategy in spec_strategies.items()
+    ]
+    root = rules[0].comb_class
+    to_expand = [
+        rule.comb_class for rule in rules if isinstance(rule.strategy, ExpandLater)
+    ]
+    children = set(chain.from_iterable(rule.children for rule in rules))
+    rules += [AtomStrategy()(child) for child in children if child.is_atom()]
+    expansions = StrategyPack(
+        [RulesFor(prefix, strat, prefix) for prefix, strat in pack_strategies.items()],
+        [],
+        [],
+        [AtomStrategy()],
+        "expansions",
+        symmetries=[Exchanges(letters)],
+    )
+    spec = CombinatorialSpecification(root, rules).expand_comb_classes(
+        to_expand, expansions, reverse=True, continue_expanding_verified=False
+    )
+    assert [spec.count_objects_of_size(n) for n in range(7)] == [
+        len(list(root.objects_of_size(n))) for n in range(7)
+    ]
