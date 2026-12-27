@@ -255,6 +255,8 @@ class CombinatorialSpecification(
             debug=False,
             expand_verified=continue_expanding_verified,
         )
+        # Set before the rules are added, as their empty classes are stopped in it
+        css.classqueue = DefaultQueue(css.strategy_pack)
         for rule in spec_rules:
             ruledb.add(
                 css.classdb.get_label(rule.comb_class),
@@ -262,7 +264,6 @@ class CombinatorialSpecification(
                 rule,
             )
         ruledb.reverse = reverse
-        css.classqueue = DefaultQueue(css.strategy_pack)
         for comb_class in classes_to_expand:
             label_to_expand = css.classdb.get_label(comb_class)
             css.classqueue.add(label_to_expand)

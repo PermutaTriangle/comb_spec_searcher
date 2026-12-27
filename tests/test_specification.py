@@ -4,15 +4,23 @@ import json
 import pytest
 
 from comb_spec_searcher import (
+    AtomStrategy,
     CombinatorialSpecification,
     CombinatorialSpecificationSearcher,
+    StrategyFactory,
 )
-from comb_spec_searcher.exception import InvalidOperationError
+from comb_spec_searcher.exception import InvalidOperationError, SpecificationNotFound
 from comb_spec_searcher.rule_db import RuleDBForest, RuleDBForgetStrategy
 from comb_spec_searcher.strategies.strategy import VerificationStrategy
 from comb_spec_searcher.strategies.strategy_pack import StrategyPack
 from comb_spec_searcher.utils import taylor_expand
-from example import AvoidingWithPrefix, Word, pack
+from example import (
+    AvoidingWithPrefix,
+    ExpansionStrategy,
+    RemoveFrontOfPrefix,
+    Word,
+    pack,
+)
 
 
 @pytest.fixture
@@ -176,6 +184,56 @@ def test_expand_size1_spec():
     new_spec = spec.expand_verified()
     assert new_spec.number_of_rules() > 1
     assert new_spec.count_objects_of_size(10) == 511
+
+
+def test_empty_classes_are_not_expanded():
+    """
+    No strategy is applied to an empty class when a specification is expanded.
+
+    The pack has no strategy for the words with prefix b, so the expansion must fail.
+    But there are no words with prefix aa, and a strategy would say that they are an a
+    and a word with prefix a. By the reverse of that rule there would be no words with
+    prefix a either, and the expansion would succeed.
+    """
+
+    class NoneForPrefixB(StrategyFactory):
+        def __call__(self, comb_class):
+            if len(comb_class.prefix) > 1:
+                yield RemoveFrontOfPrefix()
+            elif comb_class.prefix != "b":
+                yield ExpansionStrategy()
+
+        def __repr__(self):
+            return f"{self.__class__.__name__}()"
+
+        def __str__(self):
+            return "no strategy for the prefix b"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+    strategies = StrategyPack(
+        [NoneForPrefixB()], [], [], [AtomStrategy()], "none for b"
+    )
+
+    class VerifyAllWords(VerificationStrategy):
+        def verified(self, comb_class):
+            return comb_class == AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
+        def formal_step(self):
+            return "all the words are verified"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+        def pack(self, comb_class):
+            return strategies
+
+    start_class = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+    verified_pack = strategies.add_verification(VerifyAllWords())
+    spec = CombinatorialSpecificationSearcher(start_class, verified_pack).auto_search()
+    with pytest.raises(SpecificationNotFound):
+        spec.expand_verified()
 
 
 def test_cant_count_unexpanded():
