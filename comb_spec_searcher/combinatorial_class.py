@@ -212,7 +212,8 @@ class CombinatorialClass(Generic[CombinatorialObjectType], abc.ABC):
 
         A search with symmetries in its pack uses it to notice that a class is an image
         of one that it met before, in place of making all of its images. By default it
-        is None, and then the search makes every image of the classes that it meets.
+        is None, and then the search makes every image of the classes that it meets, as
+        it always does when it expands a specification.
 
         Other classes may have the same value, as the search checks with the symmetries.
         That takes time, so a good value is quick to find and shared by few of them. The

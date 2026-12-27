@@ -67,9 +67,7 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
     to the given strategies and search for a combinatorial specification.
     """
 
-    # False in a search from other classes, which may never expand the start class
-    stop_images_of_start_class = True
-
+    # pylint: disable=too-many-instance-attributes
     def __init__(
         self,
         start_class: CombinatorialClassType,
@@ -80,6 +78,7 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         classqueue: Optional[CSSQueue] = None,
         expand_verified: bool = False,
         debug: bool = False,
+        every_symmetric_image: bool = False,
     ):
         """
         Initialise CombinatorialSpecificationSearcher.
@@ -94,9 +93,12 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
             still be expanded using the strategies in strategy pack
           - `debug`: if True every rule found will be sanity checked and logged
             to logging.DEBUG
+          - `every_symmetric_image`: if True, every symmetric image of a class is made,
+            also when the class has a `symmetry_invariant`
         """
         self.strategy_pack = strategy_pack
         self.debug = debug
+        self.every_symmetric_image = every_symmetric_image
         self.expand_verified = expand_verified
         if self.debug:
             logzero.loglevel(logging.DEBUG, True)
@@ -320,20 +322,17 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
 
         If the class has a symmetry invariant, it is only joined to the images that the
         rules have already. No other image is added, as it would prove nothing. If one
-        of them was met before, that one is expanded in place of this class, unless it
-        is the start class and `stop_images_of_start_class` is False.
+        of them was met before, that one is expanded in place of this class.
         """
-        invariant = comb_class.symmetry_invariant()
+        invariant = (
+            None if self.every_symmetric_image else comb_class.symmetry_invariant()
+        )
         if invariant is not None:
             self.symmetry_expanded.add(label)
             labels_met = self.labels_by_symmetry_invariant[invariant]
             for image_label in labels_met:
                 if self._join_images(label, image_label):
-                    if (
-                        image_label != self.start_label
-                        or self.stop_images_of_start_class
-                    ):
-                        self.classqueue.set_stop_yielding(label)
+                    self.classqueue.set_stop_yielding(label)
                     return
             labels_met.append(label)
             for parent_label in self.parents_by_symmetry_invariant.get(invariant, ()):
@@ -361,7 +360,9 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         A strategy can give a rule of another class than the one that it is applied to,
         so the parent may be a class that was not met.
         """
-        invariant = comb_class.symmetry_invariant()
+        invariant = (
+            None if self.every_symmetric_image else comb_class.symmetry_invariant()
+        )
         if invariant is None:
             return
         parent_labels = self.parents_by_symmetry_invariant.setdefault(invariant, [])

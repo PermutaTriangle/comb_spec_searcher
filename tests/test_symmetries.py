@@ -424,184 +424,37 @@ class ExpandLater(VerificationStrategy[AvoidingWithPrefix, Word]):
         return cls(**d)
 
 
-@pytest.fixture(name="check_expansion", params=["exact value", "one value"])
-def fixture_check_expansion(monkeypatch, request):
+def test_an_expansion_makes_every_image(monkeypatch):
     """
-    Expand the classes of a specification that are to be expanded later, with every
-    image and with an invariant. Both work through the same classes, and count right.
-
-    The specification has a strategy for each prefix, and the first is of the root.
+    The words with prefix b are expanded, and lead to those with prefix ba. These have
+    no strategy, and get their counts from their image with prefix ab. That one has its
+    rule from the specification, so the search never meets it and must not use a value.
     """
-    invariants = {"exact value": smallest_image, "one value": lambda comb_class: 0}
-    expanded = []
-    original_expand = CombinatorialSpecificationSearcher._expand
+    asked = []
 
-    def expand(searcher, comb_class, label, strategies, inferral):
-        if not searcher.has_specification():  # from then on the clock says how many
-            expanded.append((comb_class, strategies))
-        original_expand(searcher, comb_class, label, strategies, inferral)
+    def value(comb_class):
+        asked.append(comb_class)
+        return smallest_image(comb_class)
 
-    monkeypatch.setattr(CombinatorialSpecificationSearcher, "_expand", expand)
-
-    def check(patterns, spec_strategies, strategies, symmetries, reverse=True):
-        expansions = StrategyPack(
-            [],
-            [],
-            [[strategy] for strategy in strategies],
-            [AtomStrategy()],
-            "expansions",
-            symmetries=[symmetries],
-        )
-        for invariant in (lambda comb_class: None, invariants[request.param]):
-            monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", invariant)
-            # Made anew each time, as a rule and its copies share what they counted
-            rules = [
-                strategy(AvoidingWithPrefix(prefix, patterns, "abc"))
-                for prefix, strategy in spec_strategies.items()
-            ]
-            children = set(chain.from_iterable(rule.children for rule in rules))
-            rules += [AtomStrategy()(child) for child in children if child.is_atom()]
-            root = rules[0].comb_class
-            later = [r.comb_class for r in rules if isinstance(r.strategy, ExpandLater)]
-            spec = CombinatorialSpecification(root, rules).expand_comb_classes(
-                later, expansions, reverse, continue_expanding_verified=False
-            )
-            assert [spec.count_objects_of_size(n) for n in range(7)] == [
-                len(list(root.objects_of_size(n))) for n in range(7)
-            ]
-        half = len(expanded) // 2
-        assert expanded[:half] == expanded[half:]
-
-    return check
-
-
-def rules_of_their_own(strategies):
-    """The strategies that give the words with each prefix their own rule."""
-    return [RulesFor(prefix, strat, prefix) for prefix, strat in strategies.items()]
-
-
-@pytest.mark.parametrize(
-    "patterns, spec_strategies, pack_strategies, letters",
-    [
-        pytest.param(
-            ["aa", "bb", "c"],
-            {
-                "": ExpansionStrategy(),
-                "a": ExpansionStrategy(),
-                "ab": RemoveFrontOfPrefix(),
-                "b": ExpandLater(),
-            },
-            {"b": ExpansionStrategy()},
-            "bac",
-            id="ba gets the counts of its image ab",
-        ),
-        pytest.param(
-            ["aa", "bb", "cc"],
-            {"a": ExchangeLetters("bac"), "b": ExpandLater()},
-            {
-                "b": ExchangeLetters("acb", workable=True),
-                "c": ExpansionStrategy(),
-                "ca": RemoveFrontOfPrefix(),
-                "cb": RemoveFrontOfPrefix(),
-            },
-            "cba",
-            id="c is expanded though it is an image of the root a",
-        ),
-        pytest.param(
-            ["aa", "ab", "ba", "bb", "ac", "bc", "cc"],
-            {
-                "c": ExpansionStrategy(),
-                "cb": RemoveFrontOfPrefix(),
-                "b": ExpandLater(),
-                "ca": ExpandLater(),
-            },
-            {"ca": RemoveFrontOfPrefix(), "a": ExpansionStrategy()},
-            "bac",
-            id="b has no rule and gets the counts of its image a",
-        ),
-        pytest.param(
-            ["aa", "ba", "bc", "cc"],
-            {
-                "c": ExpansionStrategy(),
-                "ca": RemoveFrontOfPrefix(),
-                "cb": ExpandLater(),
-                "a": ExpansionStrategy(),
-                "ab": RemoveFrontOfPrefix(),
-                "ac": RemoveFrontOfPrefix(),
-                "b": ExpansionStrategy(),
-                "bb": RemoveFrontOfPrefix(),
-            },
-            {},
-            "cba",
-            id="the root c gets the counts of its image a at once",
-        ),
-    ],
-)
-def test_expand_classes_of_a_specification(
-    check_expansion, patterns, spec_strategies, pack_strategies, letters
-):
-    """
-    Classes of a specification are expanded with a pack that has a symmetry. An image
-    of any class of the specification is joined to that class, but still expanded.
-    """
-    strategies = rules_of_their_own(pack_strategies)
-    check_expansion(patterns, spec_strategies, strategies, Exchanges(letters))
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-def test_image_of_the_root_that_is_only_a_parent(check_expansion, reverse):
-    """
-    The class to expand, with prefix caa, gives the rule of the one with prefix cb. No
-    rule leads to that one, but it is an image of the root, which needs its rule. The
-    strategies treat the two images of every class alike.
-    """
-    strategies = [
-        RulesFor("caa", RemoveFrontOfPrefix(), "cb"),
-        RulesFor("cbb", RemoveFrontOfPrefix(), "ca"),
-        *rules_of_their_own(dict.fromkeys(["a", "b"], ExpansionStrategy())),
-        *rules_of_their_own(dict.fromkeys(["aa", "bb"], RemoveFrontOfPrefix())),
-    ]
-    check_expansion(
-        ["ab", "ba", "ac", "bc"],
-        {"ca": ExpansionStrategy(), "caa": ExpandLater()},
-        strategies,
-        Exchanges("bac"),
-        reverse,
+    monkeypatch.setattr(AvoidingWithPrefix, "symmetry_invariant", value)
+    root, *others = (
+        AvoidingWithPrefix(prefix, ["aa", "bb", "c"], "abc")
+        for prefix in ("", "a", "ab", "b")
     )
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-def test_image_of_the_root_that_is_to_be_expanded(check_expansion, reverse):
-    """
-    The class to expand, with prefix b, is an image of the root. Its first rule leads to
-    another image, with prefix c, that is not to be expanded. That must not stop it. The
-    strategies treat the three images of every class alike.
-    """
-    turn = ExchangeLetters("bca")
-    pairs = map("".join, permutations("abc", 2))
-    strategies = [
-        RulesFor("b", turn, "b", "a", "c"),
-        *rules_of_their_own(dict.fromkeys("abc", ExpansionStrategy())),
-        *rules_of_their_own(dict.fromkeys(pairs, RemoveFrontOfPrefix())),
-    ]
-    check_expansion(
-        ["aa", "bb", "cc"],
-        {"a": turn, "b": ExpandLater()},
-        strategies,
-        Exchanges("bca", "cab"),
-        reverse,
+    strategies = ExpansionStrategy(), RemoveFrontOfPrefix(), ExpandLater()
+    rules = [ExpansionStrategy()(root)]
+    rules.extend(strategy(other) for strategy, other in zip(strategies, others))
+    children = {child for rule in rules for child in rule.children}
+    rules.extend(AtomStrategy()(child) for child in children if child.is_atom())
+    expansions = StrategyPack(
+        [RulesFor("b", ExpansionStrategy(), "b")],
+        [],
+        [],
+        [AtomStrategy()],
+        "expansions",
+        symmetries=[Exchanges("bac")],
     )
-
-
-def test_expand_images_of_each_other(check_expansion):
-    """
-    The classes to expand, with prefixes a, b and c, are images of each other, and so
-    are those that they lead to. Only the first of these is expanded, as in any search.
-    """
-    pairs = map("".join, permutations("abc", 2))
-    strategies = [
-        *rules_of_their_own(dict.fromkeys("abc", ExpansionStrategy())),
-        *rules_of_their_own(dict.fromkeys(pairs, RemoveFrontOfPrefix())),
-    ]
-    spec_strategies = {"": ExpansionStrategy(), **dict.fromkeys("abc", ExpandLater())}
-    check_expansion(["aa", "bb", "cc"], spec_strategies, strategies, ALL_EXCHANGES)
+    spec = CombinatorialSpecification(root, rules)
+    spec = spec.expand_comb_class(others[-1], expansions, False, False)
+    assert [spec.count_objects_of_size(n) for n in range(7)] == [1, 2, 2, 2, 2, 2, 2]
+    assert not asked
