@@ -233,6 +233,62 @@ def test_empty_classes_are_not_expanded():
         spec.expand_verified()
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("prefix", ["", "aa"])
+def test_no_strategy_meets_an_empty_class(prefix, reverse):
+    """
+    The expansion applies no strategy to the empty class of the words with prefix aa,
+    with and without reverse rules, also when that class is the one asked for.
+    """
+    empty_expanded = []
+
+    class RecordEmpty(StrategyFactory):
+        def __call__(self, comb_class):
+            if comb_class.is_empty():
+                empty_expanded.append(comb_class)
+            if len(comb_class.prefix) > 1:
+                yield RemoveFrontOfPrefix()
+            else:
+                yield ExpansionStrategy()
+
+        def __repr__(self):
+            return f"{self.__class__.__name__}()"
+
+        def __str__(self):
+            return "record the empty classes"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+    strategies = StrategyPack([RecordEmpty()], [], [], pack.ver_strats, "record")
+
+    class VerifyAllWords(VerificationStrategy):
+        def verified(self, comb_class):
+            return comb_class == AvoidingWithPrefix("", ["aa"], ["a", "b"])
+
+        def formal_step(self):
+            return "all the words are verified"
+
+        def from_dict(self, d):
+            raise NotImplementedError
+
+        def pack(self, comb_class):
+            return strategies
+
+    start_class = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+    verified_pack = strategies.add_verification(VerifyAllWords())
+    spec = CombinatorialSpecificationSearcher(start_class, verified_pack).auto_search()
+    empty_expanded.clear()
+    new_spec = spec.expand_comb_class(
+        AvoidingWithPrefix(prefix, ["aa"], ["a", "b"]),
+        strategies,
+        reverse=reverse,
+        continue_expanding_verified=True,
+    )
+    assert not empty_expanded
+    assert [new_spec.count_objects_of_size(n) for n in range(6)] == [0, 1, 1, 2, 3, 5]
+
+
 def test_cant_count_unexpanded():
     """
     Test that the expanded spec is not using the same rule object as the original spec.
