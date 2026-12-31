@@ -378,6 +378,50 @@ def test_add_uses_the_given_labels(patterns, expected_keys, monkeypatch):
     assert css.ruledb.table_method._rules == expected_keys
 
 
+def test_add_asks_each_class_once_whether_it_is_empty(monkeypatch):
+    """
+    When the class database does not know yet whether the classes of a rule are empty,
+    each is asked once for the keys of the rule and of all its reverses.
+    """
+    asked = []
+    is_empty = AvoidingWithPrefix.is_empty
+
+    def record_and_answer(comb_class):
+        asked.append(comb_class)
+        return is_empty(comb_class)
+
+    monkeypatch.setattr(AvoidingWithPrefix, "is_empty", record_and_answer)
+    start_class = AvoidingWithPrefix("", ["bb"], ["a", "b"])
+    css = CombinatorialSpecificationSearcher(start_class, pack, ruledb=RuleDBForest())
+    rule = ExpansionStrategy()(AvoidingWithPrefix("a", ["bb"], ["a", "b"]))
+    start = css.classdb.get_label(rule.comb_class)
+    ends = tuple(css.classdb.get_label(child) for child in rule.children)
+    asked.clear()
+    css.ruledb.add(start, ends, rule)
+    assert sorted(map(css.classdb.get_label, asked)) == [start, *ends]
+
+
+def test_add_takes_ready_made_rules():
+    """
+    The expansion of a specification gives rules that are equivalences or reverses
+    already. Their children are not those that their strategy gives.
+    """
+    comb_class = AvoidingWithPrefix("a", ["aa", "ab"], ["a", "b"])
+    ruledb = RuleDBForest(reverse=False)
+    css = CombinatorialSpecificationSearcher(comb_class, pack, ruledb=ruledb)
+    rule = ExpansionStrategy()(comb_class)
+    start = css.classdb.get_label(comb_class)
+    ends = tuple(css.classdb.get_label(child) for child in rule.children)
+    ruledb.add(start, ends[:1], rule.to_equivalence_rule())
+    ruledb.add(ends[0], (start, *ends[1:]), rule.to_reverse_rule(0))
+    assert ruledb.table_method._rules == [
+        ForestRuleKey(0, (1,), (0,), RuleBucket.EQUIV),
+        ForestRuleKey(2, (), (), RuleBucket.VERIFICATION),
+        ForestRuleKey(3, (), (), RuleBucket.VERIFICATION),
+        ForestRuleKey(1, (0, 2, 3), (0, 0, 0), RuleBucket.EQUIV),
+    ]
+
+
 # Test of the extractor
 
 
