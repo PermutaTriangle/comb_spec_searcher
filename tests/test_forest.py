@@ -7,7 +7,7 @@ from comb_spec_searcher import CombinatorialSpecificationSearcher
 from comb_spec_searcher.rule_db.forest import Function, RuleDBForest, TableMethod
 from comb_spec_searcher.strategies.strategy import EmptyStrategy
 from comb_spec_searcher.typing import ForestRuleKey, RuleBucket
-from example import AvoidingWithPrefix, pack
+from example import AvoidingWithPrefix, ExpansionStrategy, pack
 
 
 def assert_function_values(
@@ -326,6 +326,56 @@ def test_segmented():
     tb.add_rule_key(ForestRuleKey(19, (10,), (0,), RuleBucket.UNDEFINED))
     assert tb.function == {i: None for i in range(21)}
     assert all(tb.is_pumping(c) for c in range(21))
+
+
+# Test of the rule database
+
+
+@pytest.mark.parametrize(
+    "patterns, expected_keys",
+    [
+        # The third child is empty.
+        (
+            ["ab"],
+            [
+                ForestRuleKey(3, (), (), RuleBucket.VERIFICATION),
+                ForestRuleKey(0, (1, 2, 3), (0, 0, 0), RuleBucket.NORMAL),
+                ForestRuleKey(1, (0, 2, 3), (0, 0, 0), RuleBucket.REVERSE),
+                ForestRuleKey(2, (0, 1, 3), (0, 0, 0), RuleBucket.REVERSE),
+                ForestRuleKey(3, (0, 1, 2), (0, 0, 0), RuleBucket.REVERSE),
+            ],
+        ),
+        # The first child is the only one that is not empty.
+        (
+            ["aa", "ab"],
+            [
+                ForestRuleKey(2, (), (), RuleBucket.VERIFICATION),
+                ForestRuleKey(3, (), (), RuleBucket.VERIFICATION),
+                ForestRuleKey(0, (1, 2, 3), (0, 0, 0), RuleBucket.EQUIV),
+                ForestRuleKey(1, (0, 2, 3), (0, 0, 0), RuleBucket.EQUIV),
+                ForestRuleKey(2, (0, 1, 3), (0, 0, 0), RuleBucket.REVERSE),
+                ForestRuleKey(3, (0, 1, 2), (0, 0, 0), RuleBucket.REVERSE),
+            ],
+        ),
+    ],
+)
+def test_add_uses_the_given_labels(patterns, expected_keys, monkeypatch):
+    """
+    The keys of a rule and of its reverses should be made from the labels given, without
+    looking up any of the rule's classes in the class database.
+    """
+    comb_class = AvoidingWithPrefix("a", patterns, ["a", "b"])
+    css = CombinatorialSpecificationSearcher(comb_class, pack, ruledb=RuleDBForest())
+    rule = ExpansionStrategy()(comb_class)
+    start = css.classdb.get_label(comb_class)
+    ends = tuple(css.classdb.get_label(child) for child in rule.children)
+
+    def fail_on_lookup(comb_class):
+        pytest.fail(f"The label of {comb_class} was given, but it is looked up.")
+
+    monkeypatch.setattr(css.classdb, "_compress", fail_on_lookup)
+    css.ruledb.add(start, ends, rule)
+    assert css.ruledb.table_method._rules == expected_keys
 
 
 # Test of the extractor
