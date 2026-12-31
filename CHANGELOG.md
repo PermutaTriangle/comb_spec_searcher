@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Python 3.15 is primary for linting, packaging, downstream Tilings tests, and
   cross-platform tests, with CPython 3.11 through 3.14 compatibility coverage.
 - Modernized GitHub Actions, dependency caching, and Black configuration.
+- `RuleDBForest.add` makes a rule's forest keys from the labels that it is given. It no
+  longer looks them up in the class database, which compresses the classes each time.
 - `from_dict` methods use `copy` to avoid deleting dicts
 
 ### Fixed

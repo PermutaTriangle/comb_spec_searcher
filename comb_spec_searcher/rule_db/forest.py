@@ -21,6 +21,7 @@ from typing import (
 from logzero import logger
 
 from comb_spec_searcher.class_db import ClassDB
+from comb_spec_searcher.combinatorial_class import CombinatorialClass
 from comb_spec_searcher.exception import StrategyDoesNotApply
 from comb_spec_searcher.rule_db.abstract import RuleDBAbstract, ensure_specification
 from comb_spec_searcher.strategies.rule import (
@@ -658,14 +659,19 @@ class RuleDBForest(RuleDBAbstract):
         self._add_empty_rule(ends, rule)
         self._num_rules += 1
         start_time = time.time()
-        new_rule_keys = [rule.forest_key(self.classdb.get_label, self.classdb.is_empty)]
+        # Looking up a label in the class database compresses the class, so use the
+        # labels given for the rule and for all of its reverses.
+        class_to_label: Dict[CombinatorialClass, int] = dict(zip(rule.children, ends))
+        class_to_label[rule.comb_class] = start
 
+        def is_empty(comb_class: CombinatorialClass) -> bool:
+            return self.classdb.is_empty(comb_class, class_to_label[comb_class])
+
+        new_rule_keys = [rule.forest_key(class_to_label.__getitem__, is_empty)]
         if self.reverse and rule.is_reversible():
             assert isinstance(rule, Rule)
             new_rule_keys.extend(
-                rule.to_reverse_rule(i).forest_key(
-                    self.classdb.get_label, self.classdb.is_empty
-                )
+                rule.to_reverse_rule(i).forest_key(class_to_label.__getitem__, is_empty)
                 for i in range(len(rule.children))
             )
         self._time_key += time.time() - start_time
