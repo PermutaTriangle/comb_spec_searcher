@@ -190,3 +190,28 @@ class Constructor(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectTy
             return False
 
         return _backtracking()
+
+
+def sum_out_unmapped_parameters(
+    child_function: sympy.Expr, extra_parameters: Dict[str, str]
+) -> sympy.Expr:
+    """Return the child's function at 1 for each parameter no parent parameter maps to.
+
+    The counting sums such a parameter out, so the parent's equation takes the child's
+    function there at 1, before the child's other parameters become the parent's.
+
+    Examples:
+        >>> x, k_0, k_1 = sympy.symbols("x k_0 k_1")
+        >>> child_function = sympy.Function("F_1")(x, k_0, k_1)
+        >>> sum_out_unmapped_parameters(child_function, {"k_0": "k_0"})
+        F_1(x, k_0, 1)
+    """
+    mapped_parameters = set(extra_parameters.values())
+    unmapped_parameters = {
+        symbol: 1
+        for symbol in child_function.free_symbols
+        if symbol.name != "x" and symbol.name not in mapped_parameters
+    }
+    if not unmapped_parameters:
+        return child_function
+    return child_function.subs(unmapped_parameters, simultaneous=True)

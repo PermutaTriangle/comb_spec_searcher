@@ -578,26 +578,27 @@ class CombinatorialSpecificationSearcher(Generic[CombinatorialClassType]):
         logger.info(status)
 
     def auto_search(self, **kwargs) -> CombinatorialSpecification:
-        """
-        An automatic search function.
+        """Expand classes until a specification is found, and return it.
 
-        Classes will be expanded until a proof tree is found. A tree will be
-        searched for approximately 1% of the search time. This can be set using
-        the 'perc' keyword, as some percentage between 0 and 100.
+        A specification is searched for about 1% of the time, a percentage between 0
+        and 100 that the keyword 'perc' sets. With the keyword 'max_expansion_time',
+        the search raises an ExceededMaxtimeError once it has run that many seconds
+        without a specification, as checked after each round of expansion. If
+        'smallest' is True, the specification is as small as possible.
 
-        The search will continue, unless a proof tree is found. You can set the
-        keyword 'max_time' to stop the search after 'max_time' many seconds.
-        If max_time is reached it will raise a ExceededMaxtimeError.
+        Information is logged to logger.info, the specification among it in json
+        format. For status updates, set the keyword 'status_update' to the seconds
+        between them. "Elaborate" status updates, which are slow to calculate, come
+        periodically, so that they take less than 1% of the time.
 
-        Information is logged to logger.info. It will also log the proof tree,
-        in json format. For periodic status_updates, set the keyword flag
-        'status_update', an update will be given every status_update seconds.
-        "Elaborate" status updates, which provide slow-to-calculate information
-        will be given periodically, so that they take less than 1% of computation
-        time.
-
-        If 'smallest' is set to 'True' then the searcher will return a proof
-        tree that is as small as possible.
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> specification = searcher.auto_search(max_expansion_time=60)
+            >>> specification.count_objects_of_size(5)
+            13
         """
         auto_search_start = time.time()
         start_string = "Auto search started\n"

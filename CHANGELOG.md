@@ -91,6 +91,39 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Bug in `RuleDBForgetStrategy`, which could not retrieve a rule of a class to which
   some strategy of the pack was never applied, such as one that an inferral strategy
   replaced by its child.
+- A rule's `get_terms` and `get_objects`, and with them a specification's
+  `count_objects_of_size` and `generate_objects_of_size`, find no objects of a
+  negative size, where they gave the last size cached, or raised an `IndexError`
+  before any was.
+- A rule's `generate_objects_of_size` leaves the rule's objects as they were for
+  values of the parameters with no objects, where it added them with an empty list,
+  which then failed `CombinatorialSpecification.sanity_check`.
+- `CombinatorialSpecification.random_sample_object_of_size` raises the recursion
+  limit by three frames for each rule and each size from 0 to n, as sampling goes
+  that deep, where the limit of one frame for each raised a `RecursionError` on a
+  small specification, such as that of the words over one letter at size 300.
+- The docstring of `CombinatorialSpecificationSearcher.auto_search` names its
+  keyword `max_expansion_time`, where it offered `max_time`, which the search no
+  longer takes and refuses with a `TypeError`.
+- The equations of `CartesianProduct` and `DisjointUnion` take a child's function
+  at 1 for each parameter of the child that no parent parameter maps to, as the
+  counting sums it out, where they kept the child's own variable, which read as the
+  parent's of the same name.
+- A rule's sanity check gives the rule back its `subobjects`, `subsamplers`,
+  `subrecs` and `subterms` however its objects and sampling checks end, where the
+  objects check left the `subobjects` on the children's brute force when it skipped
+  a rule that cannot generate, and the sampling check left the others there when
+  its sampling raised.
+- `CombinatorialSpecification.get_genf` raises `NotImplementedError` when no
+  solution of the equations is the counts and one holds something no expansion can
+  check, such as the placeholder `NOTIMPLEMENTED` of a rule with no equation, or a
+  function named by a symbol, or gives the root no value, where it raised
+  `IncorrectGeneratingFunctionError` as if an equation were wrong. That error stays
+  for a solution in x alone that is not the counts. Through a verification
+  strategy whose generating function is a nested specification's `get_genf`,
+  `get_equations` and `get_maple_equations` now give that rule the placeholder
+  `NOTIMPLEMENTED`, as for any rule with no equation, where they raised
+  `IncorrectGeneratingFunctionError`.
 
 ## [4.3.0] - 2025-06-13
 ### Changed
