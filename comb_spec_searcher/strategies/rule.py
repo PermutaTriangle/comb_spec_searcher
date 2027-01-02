@@ -8,7 +8,7 @@ calling the Strategy class and storing its results.
 
 import abc
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from copy import copy
 from importlib import import_module
 from itertools import chain, product
@@ -236,9 +236,23 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
         """
 
     def get_terms(self, n: int) -> Terms:
+        """Return the rule's counts of size n, by the values of the parameters.
+
+        No object has a negative size, so a negative size's counts are empty.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> rule = searcher.auto_search().get_rule(words)
+            >>> rule.get_terms(3)
+            Counter({(): 5})
+            >>> rule.get_terms(-1)
+            Counter()
         """
-        Return the terms for the given n.
-        """
+        if n < 0:
+            return Counter()
         self._ensure_level(n)
         return self.terms_cache[n]
 
@@ -266,22 +280,51 @@ class AbstractRule(abc.ABC, Generic[CombinatorialClassType, CombinatorialObjectT
         """
 
     def get_objects(self, n: int) -> Objects:
+        """Return the rule's objects of size n, by the values of the parameters.
+
+        No object has a negative size, so a negative size's objects are empty.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> rule = searcher.auto_search().get_rule(words)
+            >>> sorted(rule.get_objects(2)[()])
+            ['ab', 'ba', 'bb']
+            >>> dict(rule.get_objects(-1))
+            {}
         """
-        Return the objects for the given n.
-        """
+        if n < 0:
+            return defaultdict(list)
         self._ensure_level_objects(n)
         return self.objects_cache[n]
 
     def generate_objects_of_size(
         self, n: int, **parameters: int
     ) -> Iterator[CombinatorialObjectType]:
-        """
-        Generate the objects by using the underlying bijection between the
-        parent and children.
+        """Generate the rule's objects of size n with the given parameters.
+
+        The objects come from the children's, by the rule's bijection. Values of the
+        parameters with no objects generate none, and leave the rule's objects as
+        they were.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> specification = searcher.auto_search()
+            >>> sorted(specification.get_rule(words).generate_objects_of_size(2))
+            ['ab', 'ba', 'bb']
+            >>> starting_with_a = AvoidingWithPrefix("a", ["aa"], ["a", "b"])
+            >>> rule = specification.get_rule(starting_with_a)
+            >>> list(rule.generate_objects_of_size(0)), dict(rule.get_objects(0))
+            ([], {})
         """
         objects = self.get_objects(n)
         params_tuple = tuple(parameters[k] for k in self.comb_class.extra_parameters)
-        yield from objects[params_tuple]
+        yield from objects.get(params_tuple, [])
 
     @abc.abstractmethod
     def random_sample_object_of_size(
@@ -594,7 +637,9 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
                 "Skipping sanity checking generation for rule\n%s\n%s", self, e
             )
             return True
-        self.subobjects = tempobjects
+        finally:
+            # The rule gets its own subobjects back, however the generation ends.
+            self.subobjects = tempobjects
         actual_objects = self.comb_class.get_objects(n)
         for obj_list in chain(rule_objects.values(), actual_objects.values()):
             obj_list.sort()
@@ -652,29 +697,26 @@ class Rule(AbstractRule[CombinatorialClassType, CombinatorialObjectType]):
         self.subrecs = tuple(fake_subrec(child) for child in self.children)
         self.subterms = tuple(child.get_terms for child in self.children)
         try:
-            self.random_sample_object_of_size(n, **possible_parameters[0][0])
-        except NotImplementedError:
-            # Skipping testing rules that have not implemented random_sampling.
+            try:
+                self.random_sample_object_of_size(n, **possible_parameters[0][0])
+            except NotImplementedError:
+                # Skipping testing rules that have not implemented random_sampling.
+                return True
+
+            for paramd, paramt in possible_parameters:
+                obj = self.random_sample_object_of_size(n, **paramd)
+                if obj not in actual_objects[paramt]:
+                    raise SanityCheckFailure(
+                        f"The following rule failed sanity check:\n"
+                        f"{self}\n"
+                        f"Failed for size {n}:\n"
+                        f"Sampled the object {obj} for the parameters {paramd}\n"
+                    )
+        finally:
+            # The rule gets its own samplers back, however the sampling ends.
             self.subsamplers = tmpsamplers
             self.subrecs = tmpsubrec
             self.subterms = tmpsubterms
-            return True
-
-        for paramd, paramt in possible_parameters:
-            obj = self.random_sample_object_of_size(n, **paramd)
-            if obj not in actual_objects[paramt]:
-                self.subsamplers = tmpsamplers
-                self.subrecs = tmpsubrec
-                self.subterms = tmpsubterms
-                raise SanityCheckFailure(
-                    f"The following rule failed sanity check:\n"
-                    f"{self}\n"
-                    f"Failed for size {n}:\n"
-                    f"Sampled the object {obj} for the parameters {paramd}\n"
-                )
-        self.subsamplers = tmpsamplers
-        self.subrecs = tmpsubrec
-        self.subterms = tmpsubterms
         return True
 
 

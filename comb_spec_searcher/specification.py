@@ -3,6 +3,7 @@ A combinatorial specification is a set rules of the form a -> b1, ..., bk
 where each of the bi appear exactly once on the left hand side of some rule.
 """
 
+import sys
 from copy import copy
 from functools import reduce
 from itertools import chain
@@ -12,6 +13,7 @@ from typing import Any, Dict, Generic, Iterable, Iterator, List, Optional, Set, 
 import sympy
 from logzero import logger
 from sympy import Eq, Expr, Function, Number, solve, var
+from sympy.core.function import AppliedUndef
 
 from comb_spec_searcher.class_queue import DefaultQueue
 from comb_spec_searcher.exception import SpecificationNotFound
@@ -47,6 +49,31 @@ from .utils import (
 )
 
 __all__ = ("CombinatorialSpecification",)
+
+# Random sampling descends through the rules, a few frames deep for each rule it
+# passes, and passes no rule twice without the size it samples dropping.
+SAMPLING_FRAMES_PER_RULE = 3
+
+
+def _unknowns_in(expression: Expr) -> Set[str]:
+    """Return what no expansion can check in the expression.
+
+    That is its symbols but x, and its functions that sympy does not define, such as
+    the placeholder NOTIMPLEMENTED of a rule with no equation.
+
+    Examples:
+        >>> x, named = sympy.Symbol("x"), sympy.Symbol("F_named(x)")
+        >>> placeholder = sympy.Function("NOTIMPLEMENTED")(x)
+        >>> sorted(_unknowns_in(named / (1 - x) + placeholder))
+        ['F_named(x)', 'NOTIMPLEMENTED(x)']
+        >>> _unknowns_in(1 / (1 - x))
+        set()
+    """
+    symbols_but_x = {
+        str(symbol) for symbol in expression.free_symbols if symbol.name != "x"
+    }
+    undefined_functions = {str(function) for function in expression.atoms(AppliedUndef)}
+    return symbols_but_x | undefined_functions
 
 
 class CombinatorialSpecification(
@@ -417,11 +444,26 @@ class CombinatorialSpecification(
         return self.root.initial_conditions(check)
 
     def get_genf(self, check: int = 6) -> Any:
-        """
-        Return the generating function for the root comb class.
+        """Return the generating function of the root class.
 
-        # TODO: consider what to do if multiple variables.
+        Solve the specification's equations, and return the solution whose expansion
+        is the root's counts to size check. Raise NotImplementedError if it cannot be
+        found: if the specification has catalytic variables, or if no solution is the
+        counts and one holds something no expansion can check, such as the
+        placeholder of a rule with no equation or a function named by a symbol, or
+        gives the root no value. Otherwise, raise IncorrectGeneratingFunctionError if
+        no solution is the counts: if every solution is in x alone and none expands
+        to them, none can be expanded, or the equations have none.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", ["aa"], ["a", "b"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> searcher.auto_search().get_genf()
+            (-x - 1)/(x**2 + x - 1)
         """
+        # TODO: consider what to do if multiple variables.
         eqs = tuple(self.get_equations())
         root_func = self.get_function(self.root)
         logger.info("Computing initial conditions")
@@ -441,8 +483,19 @@ class CombinatorialSpecification(
             quartics=False,
             quintics=False,
         )
+        unknowns: Set[str] = set()
+        root_left_unsolved = False
         for solution in solutions:
-            genf = solution[root_func]
+            genf = solution.get(root_func)
+            if genf is None:
+                # A solution that gives the root no value has nothing to check.
+                root_left_unsolved = True
+                continue
+            genf_unknowns = _unknowns_in(genf)
+            if genf_unknowns:
+                # No expansion can check a solution that holds unknowns.
+                unknowns.update(genf_unknowns)
+                continue
             logger.info("Checking initial conditions for: %s", genf)
             try:
                 expansion = taylor_expand(genf, check)
@@ -450,6 +503,18 @@ class CombinatorialSpecification(
                 continue
             if expansion == initial_conditions:
                 return sympy.simplify(genf)
+        reasons: List[str] = []
+        if unknowns:
+            reasons.append(
+                f"the solutions for the root hold {', '.join(sorted(unknowns))}, "
+                "which no expansion can check"
+            )
+        if root_left_unsolved:
+            reasons.append(f"a solution gives the root, {root_func}, no value")
+        if reasons:
+            raise NotImplementedError(
+                f"Can't find the generating function, as {', and '.join(reasons)}."
+            )
         raise IncorrectGeneratingFunctionError(
             "Failed to compute the generating function for the specification."
         )
@@ -506,11 +571,28 @@ class CombinatorialSpecification(
     def random_sample_object_of_size(
         self, n: int, **parameters: int
     ) -> CombinatorialObjectType:
+        """Return a uniformly random object of size n with the given parameters.
+
+        The object is drawn by the recursive method, which descends through the
+        rules, so the recursion limit is raised by a few frames for each rule and size
+        while it draws. Raise an InvalidOperationError if the root has no such
+        objects.
+
+        Examples:
+            >>> from comb_spec_searcher import CombinatorialSpecificationSearcher
+            >>> from example import AvoidingWithPrefix, pack
+            >>> words = AvoidingWithPrefix("", [], ["a"])
+            >>> searcher = CombinatorialSpecificationSearcher(words, pack)
+            >>> specification = searcher.auto_search()
+            >>> specification.random_sample_object_of_size(5)
+            'aaaaa'
+            >>> len(specification.random_sample_object_of_size(600))
+            600
         """
-        Return a uniformly random object of the given size. This is done using
-        the "recursive" method.
-        """
-        limit = n * self.number_of_rules()
+        limit = (
+            sys.getrecursionlimit()
+            + SAMPLING_FRAMES_PER_RULE * (n + 1) * self.number_of_rules()
+        )
         with RecursionLimit(limit):
             if self.count_objects_of_size(n, **parameters) > 0:
                 return self.root_rule.random_sample_object_of_size(n, **parameters)
